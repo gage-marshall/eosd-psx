@@ -38,6 +38,12 @@ typedef struct {
     u16 clut;               /* CLUT field of its palette's normal variant; variant n is clut + 64 * n */
     u16 tpage;              /* texture page bits: x / 64, y / 256 << 4, depth << 7 */
     u16 pal;                /* palette within the sheet */
+    u16 pad;
+    /* ready-made packet words, for hand-written drawing loops (normal blend, normal CLUT) */
+    u32 tex_rect;           /* clut << 16 | v << 8 | u: a rectangle's, and a quad's first corner */
+    u32 size_rect;          /* h << 16 | w */
+    u32 tex_q1, tex_q2, tex_q3;     /* a quad's other corners; tex_q1 carries the texture page */
+    s32 off_rect;           /* the rectangle's top left from its centre, as an XY word (Y * 65536 + X) */
 } AnmSprite;
 
 typedef struct {

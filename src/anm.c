@@ -240,6 +240,12 @@ int anm_load(char *name, int id_offset)
         s->pal = U16AT(rec, 14);
         s->clut = clut_field(row + 3 * s->pal);
         s->tpage = tpage;
+        s->tex_rect = (u32)s->clut << 16 | s->v << 8 | s->u;
+        s->size_rect = (u32)s->h << 16 | s->w;
+        s->tex_q1 = (u32)tpage << 16 | s->v << 8 | (s->u + s->w > 255 ? 255 : s->u + s->w);
+        s->tex_q2 = (u32)(s->v + s->h > 255 ? 255 : s->v + s->h) << 8 | s->u;
+        s->tex_q3 = (s->tex_q2 & 0xFF00) | (s->tex_q1 & 0xFF);
+        s->off_rect = -(s32)(s->h / 2) * 65536 - s->w / 2;
         id = U16AT(rec, 0) + id_offset;
         if (id < ANM_SPRITES)
             anm_sprites[id] = s;

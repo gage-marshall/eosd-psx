@@ -126,6 +126,24 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
 - Budget: 60 fps with 640 bullets means about 880 CPU cycles per bullet per frame, if the bullets took
   the whole frame; the bare loop in C already takes 600. The bullet and laser update, collision and the
   packet writer are assembly from the start, measured against the C version with a bullet-storm test.
+- **Bullet-storm test (`tests/bullets`), measured:** about 628 bullets in the game's common case (move,
+  bounds, graze and hit box, timer; drawn as sprites, rice bullets as rotated quads). Lines of 263:
+
+  | | C | assembly |
+  |---|---|---|
+  | update | 44.5 | 32.2 |
+  | packets | 40.9 | 32.0 |
+  | worst CPU frame | 88 | 65 |
+  | GPU | ~90-110 | ~90-110 |
+
+  Both versions compute the same results, checked byte for byte on the console. The assembly gains
+  only about 25%: at about 110 cycles a bullet both wait on main RAM (the CPU has no data cache).
+  The next gains are a smaller hot struct and the 1 KB scratchpad, not instruction scheduling.
+  Bullets keep their quad's corner offsets, worked out when they turn, so drawing is additions; sprites
+  carry ready-made packet words (`AnmSprite.tex_rect` and the rest).
+- **A list node must be at most 16 words.** Larger linked-list nodes are corrupted on the SCPH-5501
+  (64 words drew nothing; 252 drew garbage and hung the GPU). Hand-written loops write one node per
+  primitive with the SDK's `prim_open`/`prim_close`.
 
 ### 4. Stage backgrounds
 - `.std` stages: the 3D scenery with the GTE, fog with its depth cueing, scrolling camera as in `Stage`.
@@ -154,10 +172,12 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
 - **A 480i mode in the SDK**, chosen at build time (an `#ifdef`), for programs lighter than this one: field
   rendering as in `tests/i480`, with the clear done by a primitive (GP0(02) ignores the field restriction).
 
+- **Done:** `prim_open`/`prim_close`, and the 16-word node limit noted in `gpu.h` (ice-fairy 8e39bd9).
+
 ## Risks to retire early
 
-- **CPU time** for bullets plus the ECL interpreter at 60 fps (phase 3): the measured bare loop is
-  already two thirds of a field at 640 bullets.
+- **CPU time** for bullets plus the ECL interpreter at 60 fps (phase 3): 640 bullets cost about 65 lines
+  of 263 in assembly, leaving about 200 for everything else.
 - **RAM**: the pools, the scripts (about 450 KB raw), the EXE and the CD buffers in 2 MB (phase 3).
 - **The decomp's coverage** is not a risk: `config/implemented.csv` lists 509 functions against 507 game
   functions in `config/mapping.csv` (the rest of the mapping is the C runtime and libraries).
