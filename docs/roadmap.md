@@ -1,0 +1,143 @@
+# Roadmap
+
+How EoSD gets from the decomp's C++ (Direct3D 8, floats, 640×480) to C on a PlayStation (no FPU, 2 MB RAM,
+1 MB VRAM, 320×240). Numbers come from surveying a 1.02h copy with `tools/unpack.py` and the decomp's
+struct sizes (2026-12-25).
+
+## What the game is made of
+
+- **Textures:** 100 images (PNG and JPG; most PNGs come with a separate `_a` alpha PNG). That's 11.9 M texels:
+  5.8 MB even at 4 bpp, against about 724 KB of VRAM left after two 320×240 framebuffers. 78 are 256×256
+  sprite sheets described by `.anm` files. 22 are 640×480 (or 640×780) JPG backdrops for menus, results
+  and the ending.
+- **Texture formats the game asks for** (the `.anm` header): A4R4G4B4 for bullets, the player, enemies,
+  the menus and the text; A8R8G8B8 for faces and stage backgrounds; R5G6B5 for the full-screen effects.
+  So the game itself keeps only 16 alpha levels for most sprites.
+- **Sprite coverage:** many sheets are a third to three quarters used (stg5bg 12%, eff00 20%, player
+  40%), so packing only the sprite rectangles saves a lot.
+- **Scripts and data:** 447 KB in all: `.anm` (sprites and animation), `.ecl` (enemies and patterns),
+  `.std` (3D backgrounds), `msgN.dat` (dialogue), `.end` (ending), `.pos` (music loop points).
+- **Sound:** 26 WAV effects (22 kHz). The music comes as 17 MIDI files (`MD`) or 17 streamed WAVs in `bgm/`
+  (44.1 kHz stereo, 310 MB, about 29 minutes), with `.pos` giving each track's loop start and end in samples.
+- **Object pools on PC:** the managers alone are about 2.5 MB, more than the console's RAM:
+  BulletManager 1006 KB (640 bullets of 1476 bytes, 64 lasers), EnemyManager 976 KB (256 enemies of
+  3784 bytes), EffectManager 195 KB, ItemManager 166 KB, AnmManager 135 KB. Every one of those objects
+  embeds one or more `AnmVm`s (272 bytes each: float state and D3D matrices).
+
+## Decisions so far
+
+- **C on the ice-fairy SDK** (newscc, MIPS compilers 2.11): no C++, no FPU, so the logic moves to fixed
+  point. That means we don't aim for replay or RNG compatibility with the PC version; play should
+  feel the same, not reproduce PC replays bit for bit.
+- **The decomp's `master` (CC0) is the reference.** We don't use the GPLv3 `portable` branch.
+- **No game data in the repo.** Every converter reads the player's copy and writes to the ignored `gen/`;
+  the disc image is built locally the same way.
+- **Screen: 320×240 (240p), everything at exactly half scale** (decided 2026-12-25). The 384×448 playfield
+  becomes 192×224, with square pixels. The HUD gets the remaining 128 px on the right. Bullets and
+  hitboxes keep their true scaled sizes: enlarging bullets would change the difficulty, so the 8 px
+  pellets become 4×4. A stage's textures at half scale are about 250 KB at 8 bpp, well within the 724 KB
+  free. 480i was measured and rejected for this game (below).
+- **Alpha in three levels per texel.** On the PSX, a semi-transparent textured primitive blends only the
+  texels that have the STP bit set; the rest draw opaque, and 0x0000 is not drawn at all. So each texel
+  can be transparent, half-blended (50/50) or opaque. Additive sprites (glows, the big bullets, whose
+  centres are black) use the GPU's add mode directly, with colour premultiplied by alpha offline. The
+  contact sheet showed 1-bit alpha leaves jagged rims on glowing bullets; three levels don't.
+
+## Proposed (to confirm)
+
+- **Music as XA from the `bgm/` WAVs**, looped at the `.pos` points by re-seeking the stream. The
+  alternative, sequencing the MIDI on the SPU, needs a General MIDI sample set we're allowed to ship.
+- **Converted data during development comes over the board** (`host.h`), so a changed converter shows up
+  on the next run without building a disc. CD loading comes later with the same file layout.
+- **Item icons** (P, B, F, point, star) become unreadable at 8 px. Original replacement pixel art, drawn
+  for this port, would fix that without enlarging anything that matters for collision.
+
+## Measured on the console
+
+`tests/i480` on the SCPH-5501 (2026-12-25), etama3's bullets (8 to 32 px, 8 bpp, three-level alpha) moving
+over the playfield. Scanlines per field (263 = 1/60 s), CPU and GPU measured one after the other:
+
+| What | 480i, full size | 240p, half size |
+|---|---|---|
+| 640 bullets as sprites (GP0 66h), half-blended | 147 | 22 |
+| 640 bullets as rotated quads (GP0 2Eh), half-blended | 251 | 116 |
+| one background layer (1:1 tiles) over the playfield | 98 | 39 |
+| two background layers | 189 | 70 |
+| 320 rotated bullets + one layer | 212 | 94 |
+
+- **480i field rendering** (one 640×480 buffer, E1 bit 10 clear) draws only the hidden field's lines, for
+  sprites and polygons alike; drawing all lines costs 1.4 to 2× more. Still about twice 240p's pixel
+  work, 384 KB of VRAM free instead of 724, and an overrun tears the single buffer where 240p would just
+  slow down. Rejected for EoSD; worth having in the SDK for lighter programs.
+- **Quads cost about 0.18 lines each at 240p, whatever their size** (two triangles' setup each). Round
+  bullets look the same unrotated, so they are drawn as sprites; only pointed bullets (rice, kunai,
+  arrowheads) and scaled spawn effects need quads.
+- **The CPU is the real limit:** moving 640 bullets and writing their packets took 177 lines (about 600
+  cycles a bullet) in newscc's C, before any game logic, at either resolution. The hot loops will be
+  hand-written assembly in `.s` files (the 2.11 compiler has no inline assembly), with hot data in the
+  1 KB scratchpad.
+
+## Phases
+
+Each phase ends with something that runs on the SCPH-5501 and a screenshot taken through the board.
+
+### 1. Asset pipeline
+- `tools/unpack.py` (done).
+- **ANM converter:** parse sprites and scripts. Repack the used sprite rectangles at half scale into
+  VRAM pages. Quantize to 4 or 8 bpp CLUTs with the three-level alpha, premultiply the additive ones. Emit a
+  sprite table (VRAM page, UV, size, CLUT) and the scripts in a compact form.
+- **A host-side preview:** a Python renderer that draws converted sprites the way the GPU will (STP
+  rules, blend modes), so a conversion can be judged without the console.
+- Backdrops: the 640×480 JPGs as 320×240 16 bpp, loaded one at a time (150 KB each).
+
+### 2. Sprites on screen
+- Port `AnmManager`/`AnmVm` to C: the ANM interpreter in fixed point, with positions in a 16.16 format
+  and angles in the GTE's 4096ths.
+- A sprite renderer: rotation and scale (on the CPU or with the GTE), colour, and blend mode per primitive,
+  in an ordering table.
+- First target: the title screen's sprites and the HUD frame, compared against the preview.
+
+### 3. Playable stage 1 (no background, no sound)
+- Port `Player`, `BulletManager` (bullets, lasers), `EclManager` and `EnemyEclInstr`, `EnemyManager`,
+  `ItemManager`, `EffectManager`, collision, `Rng`, `GameManager`.
+- **Slim the pools** to fit RAM: drop the embedded per-object `AnmVm`s where a sprite index and a frame
+  counter do, and size pools from what the scripts really spawn (measured, with an on-screen high-water
+  mark).
+- Budget: 60 fps with 640 bullets means about 880 CPU cycles per bullet per frame, if the bullets took
+  the whole frame; the bare loop in C already takes 600. The bullet and laser update, collision and the
+  packet writer are assembly from the start, measured against the C version with a bullet-storm test.
+
+### 4. Stage backgrounds
+- `.std` stages: the 3D scenery with the GTE, fog with its depth cueing, scrolling camera as in `Stage`.
+
+### 5. HUD, dialogue and text
+- `Gui` (score, lives, bombs, power, boss bar, spell card names), `AsciiManager`, the `msg` dialogue with
+  faces, the stage title cards.
+- Japanese text: the game draws some strings with GDI (`TextHelper`, `text.anm` render targets).
+  Those need prerendering by the converter, or a font of our own.
+
+### 6. Sound
+- Effects: the 26 WAVs to SPU ADPCM (ice-fairy's encoder), on the SPU like Freeze the Frogs.
+- Music: XA streams with loops, the SDK's `cd_stream`. The music room needs the comment text (`musiccmt.txt`).
+
+### 7. The whole game
+- All six stages and Extra, bosses and spell cards, continues, the ending, staff roll, results, music room,
+  practice. High scores and unlocks on the memory card in place of `score.dat`.
+- Replays: maybe, as our own format (input logs replay deterministically in fixed point).
+
+### 8. The disc
+- `build.sh disc GAME_DIR`: converts the player's copy, builds the EXE and the XA, and writes a BIN/CUE with
+  ice-fairy's `mkdisc.py`. Built locally only; never distributed.
+
+## Upstream, in ice-fairy
+
+- **A 480i mode in the SDK**, chosen at build time (an `#ifdef`), for programs lighter than this one: field
+  rendering as in `tests/i480`, with the clear done by a primitive (GP0(02) ignores the field restriction).
+
+## Risks to retire early
+
+- **CPU time** for bullets plus the ECL interpreter at 60 fps (phase 3): the measured bare loop is
+  already two thirds of a field at 640 bullets.
+- **RAM**: the pools, the scripts (about 450 KB raw), the EXE and the CD buffers in 2 MB (phase 3).
+- **The decomp's coverage** is not a risk: `config/implemented.csv` lists 509 functions against 507 game
+  functions in `config/mapping.csv` (the rest of the mapping is the C runtime and libraries).
