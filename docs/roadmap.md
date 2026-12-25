@@ -43,14 +43,13 @@ struct sizes (2026-12-25).
   centres are black) use the GPU's add mode directly, with colour premultiplied by alpha offline. The
   contact sheet showed 1-bit alpha leaves jagged rims on glowing bullets; three levels don't.
 
-## Proposed (to confirm)
-
-- **Music as XA from the `bgm/` WAVs**, looped at the `.pos` points by re-seeking the stream. The
-  alternative, sequencing the MIDI on the SPU, needs a General MIDI sample set we're allowed to ship.
-- **Converted data during development comes over the board** (`host.h`), so a changed converter shows up
-  on the next run without building a disc. CD loading comes later with the same file layout.
-- **Item icons** (P, B, F, point, star) become unreadable at 8 px. Original replacement pixel art, drawn
-  for this port, would fix that without enlarging anything that matters for collision.
+- **Music as XA from the `bgm/` WAVs** (decided 2026-12-25), looped at the `.pos` points by re-seeking the
+  stream.
+- **Converted data comes over the board during development** (decided 2026-12-25): programs read `gen/`
+  through `host.h` (`psx_run` with `files` set to `gen/`), so a changed converter shows up on the next run
+  without building a disc. CD loading comes later with the same file layout.
+- **Item icons get a plain letter stamped on them** (decided 2026-12-25): theirs don't survive halving.
+  The box and colours come from the game at build time; the 3×5 letters are ours, in `tools/convert.py`.
 
 ## Measured on the console
 
@@ -72,6 +71,9 @@ over the playfield. Scanlines per field (263 = 1/60 s), CPU and GPU measured one
 - **Quads cost about 0.18 lines each at 240p, whatever their size** (two triangles' setup each). Round
   bullets look the same unrotated, so they are drawn as sprites; only pointed bullets (rice, kunai,
   arrowheads) and scaled spawn effects need quads.
+- **Textured rectangles (GP0 64h–67h) that start at an odd U are wrong in 8bpp:** every texel whose U is a
+  multiple of 8 is drawn as U−1. Polygons are exact, and so is a rectangle at an even U, at any screen X.
+  The converter puts every sprite at an even U. (`tests/sheet`, 2026-12-25.)
 - **The CPU is the real limit:** moving 640 bullets and writing their packets took 177 lines (about 600
   cycles a bullet) in newscc's C, before any game logic, at either resolution. The hot loops will be
   hand-written assembly in `.s` files (the 2.11 compiler has no inline assembly), with hot data in the
@@ -83,12 +85,14 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
 
 ### 1. Asset pipeline
 - `tools/unpack.py` (done).
-- **ANM converter:** parse sprites and scripts. Repack the used sprite rectangles at half scale into
-  VRAM pages. Quantize to 4 or 8 bpp CLUTs with the three-level alpha, premultiply the additive ones. Emit a
-  sprite table (VRAM page, UV, size, CLUT) and the scripts in a compact form.
-- **A host-side preview:** a Python renderer that draws converted sprites the way the GPU will (STP
-  rules, blend modes), so a conversion can be judged without the console.
-- Backdrops: the 640×480 JPGs as 320×240 16 bpp, loaded one at a time (150 KB each).
+- `tools/convert.py` (done): every ANM sheet to `gen/anm/NAME.spt` and every picture to `gen/bd/NAME.bd`,
+  in 15 s. Overlapping sprites are halved together and packed at even U; four alpha levels; 8bpp with up
+  to eight palettes a sheet (the bullets need eight to reach 37 dB) and three CLUT variants each (normal,
+  additive, fade); stamped items. The scripts go along unconverted until phase 2 decides their form.
+- `tools/preview.py` (done): draws a `.spt` by the GPU's rules.
+- `tests/sheet` (done): the console loads a sheet over the board and draws it with rectangles or polygons;
+  its screenshot matched the preview to the pixel for etama3 and stg6enm, at even and odd X.
+- Not yet: 4bpp (VRAM is ample at 240p, so it waits for a need), 16bpp is written but no sheet uses it.
 
 ### 2. Sprites on screen
 - Port `AnmManager`/`AnmVm` to C: the ANM interpreter in fixed point, with positions in a 16.16 format

@@ -1,0 +1,6 @@
+-xc
+-std=c89
+-Iice-fairy/psx/sdk
+-Iice-fairy/psx/include
+-Isrc
+-Igen
