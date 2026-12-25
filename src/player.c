@@ -5,6 +5,8 @@
  */
 #include "player.h"
 #include "input.h"
+#include "bullet.h"
+#include "fx.h"
 
 #define REGION_X    FX(32)      /* the game region's place on the PC's 640x480 screen */
 #define REGION_Y    FX(16)
@@ -17,6 +19,7 @@
 
 Player player;
 int player_power;
+int player_lives = 2, player_bombs = 3, player_deaths, player_graze, player_invincible;
 
 /* g_CharData, with the diagonal speeds as Player_AddedCallback works them out (linear / sqrt 2) */
 static s32 char_speed[4][4] = {
@@ -57,6 +60,26 @@ static void set_speed(PlayerBullet *b, s32 speed)
     b->vy = (b->vy >> 4) * (f >> 4) >> 8;
 }
 
+/* a homing shot turns toward the target: the PC's vector sum, then its speed clamped to 1..10 */
+static void home(Player *p, PlayerBullet *b)
+{
+    s32 dx = p->homing_x - b->x, dy = p->homing_y - b->y, len;
+
+    len = fxdiv(fx_length(dx, dy), b->speed / 4);
+    if (len < FX(1))
+        len = FX(1);
+    dx = fxdiv(dx, len) + b->vx;
+    dy = fxdiv(dy, len) + b->vy;
+    len = fx_length(dx, dy);
+    b->speed = len < FX(10) ? len : FX(10);
+    if (b->speed < FX(1))
+        b->speed = FX(1);
+    if (len) {
+        b->vx = fxdiv(fxmul(dx, b->speed), len);
+        b->vy = fxdiv(fxmul(dy, b->speed), len);
+    }
+}
+
 int player_init(int shot)
 {
     int i;
@@ -87,6 +110,7 @@ int player_init(int shot)
         p->laser_timer[i] = 0;
     p->respawn_timer = 8;
     p->grace = 0;
+    p->homing_x = p->homing_y = FX(-999);
     return 0;
 }
 
@@ -166,8 +190,9 @@ static void update_bullets(Player *p)
         if (!b->state)
             continue;
         if (b->kind == PB_HOMING && b->state == 1) {
-            /* no enemies yet, so never a target: speed up to 10 along the heading */
-            if (b->speed < FX(10)) {
+            if (p->homing_x > FX(-100) && b->lifetime < 40 && b->lifetime > 0)
+                home(p, b);
+            else if (b->speed < FX(10)) {
                 b->speed += 21845;          /* 1 / 3 */
                 set_speed(b, b->speed);
             }
@@ -301,7 +326,35 @@ void player_update(void)
     Player *p = &player;
     s32 f;
 
-    if (p->state == PLAYER_SPAWNING) {
+    if (p->state == PLAYER_DEAD) {
+        if (p->respawn_timer) {
+            /* the death-bomb window is these frames; then the loss (and power items, later) */
+            if (--p->respawn_timer == 0)
+                player_power = player_lives > 0 && player_power > POWER_PER_LEVEL ? player_power - POWER_PER_LEVEL : 0;
+        } else {
+            f = FX(p->state_timer) / 30;
+            p->vm.sy = 3 * f + FX(1);
+            p->vm.sx = FX(1) - f;
+            p->vm.color = (u32)(255 - p->state_timer * 255 / 30) << 24 | 0xFFFFFF;
+            p->vm.flags |= VM_ADDITIVE;
+            p->prev_vx = 0;
+            if (p->state_timer >= 30) {
+                p->state = PLAYER_SPAWNING;
+                p->x = REGION_W / 2;
+                p->y = REGION_H - FX(64);
+                p->state_timer = 0;
+                p->vm.sx = p->vm.sy = FX(3);
+                anm_set_script(&p->vm, SCRIPT_PLAYER_IDLE);
+                if (player_lives > 0)
+                    player_lives--;
+                else
+                    player_lives = 2;       /* no continue screen yet: a fresh set of lives */
+                player_bombs = 3;
+                goto spawning;
+            }
+        }
+    } else if (p->state == PLAYER_SPAWNING) {
+    spawning:
         p->grace = 90;
         f = FX(1) - FX(p->state_timer) / 30;        /* 1 - t / 30 */
         p->vm.sy = 2 * f + FX(1);
@@ -318,8 +371,10 @@ void player_update(void)
             p->respawn_timer = 6;
         }
     }
-    if (p->grace)
-        p->grace--;                     /* and clears the enemies' bullets, when there are some */
+    if (p->grace) {
+        p->grace--;
+        bullets_despawn(1);
+    }
     if (p->state == PLAYER_INVULNERABLE) {
         p->state_timer--;
         if (p->state_timer <= 0) {
@@ -344,6 +399,7 @@ void player_update(void)
         anm_run(&p->option_vm[0]);
         anm_run(&p->option_vm[1]);
     }
+    p->homing_x = p->homing_y = FX(-999);
     /* UpdateFireBulletsTimer */
     if (p->shot_timer >= 0) {
         spawn_bullets(p, p->shot_timer);
@@ -377,4 +433,91 @@ void player_draw(void)
             p->option_vm[i].pos[1] = p->option_y[i] + REGION_Y;
             anm_draw_2d_rotated(&p->option_vm[i]);
         }
+}
+
+s32 player_angle_to(s32 x, s32 y)
+{
+    s32 dx = player.x - x, dy = player.y - y;
+
+    if (!dx && !dy)
+        return FX_HALF_PI;
+    return fx_atan2(dy, dx);
+}
+
+static int overlap(s32 x, s32 y, s32 w, s32 h, s32 x0, s32 y0, s32 x1, s32 y1)
+{
+    w /= 2;
+    h /= 2;
+    return !(x0 > x + w || y0 > y + h || x1 < x - w || y1 < y - h);
+}
+
+static void die(Player *p)
+{
+    p->state = PLAYER_DEAD;
+    p->state_timer = 0;
+    player_deaths++;
+    p->laser_timer[0] = p->laser_timer[1] = 2;
+}
+
+int player_check_graze(s32 x, s32 y, s32 w, s32 h)
+{
+    Player *p = &player;
+
+    if (p->state == PLAYER_DEAD || p->state == PLAYER_SPAWNING)
+        return 0;
+    if (!overlap(x, y, w + FX(40), h + FX(40), p->hit_x0, p->hit_y0, p->hit_x1, p->hit_y1))
+        return 0;
+    if (player_graze < 9999)
+        player_graze++;
+    return 1;                           /* score, rank and the spark come with the HUD */
+}
+
+int player_check_collision(s32 x, s32 y, s32 w, s32 h)
+{
+    Player *p = &player;
+
+    if (!overlap(x, y, w, h, p->hit_x0, p->hit_y0, p->hit_x1, p->hit_y1))
+        return 0;
+    if (player_invincible)
+        return 0;                       /* the shot passes through */
+    if (p->state == PLAYER_ALIVE)
+        die(p);
+    return 1;
+}
+
+s32 player_damage_to_enemy(s32 x, s32 y, s32 w, s32 h)
+{
+    Player *p = &player;
+    PlayerBullet *b = p->bullets;
+    s32 damage = 0, ex0 = x - w / 2, ey0 = y - h / 2, ex1 = x + w / 2, ey1 = y + h / 2;
+    int i;
+
+    for (i = 0; i < MAX_PLAYER_BULLETS; i++, b++) {
+        if (!b->state || (b->state != 1 && b->kind != PB_ACCELERATE))
+            continue;
+        if (!overlap(b->x, b->y, b->sx, b->sy, ex0, ey0, ex1, ey1))
+            continue;
+        damage += b->damage;
+        if (b->kind == PB_ACCELERATE) {
+            b->damage /= 4;
+            if (!b->damage)
+                b->damage = 1;
+            /* Marisa's missiles grow as they burst: by their script, tiny to large */
+            switch (b->vm.script_id) {
+            case ANM_OFFSET_PLAYER + 65: b->sx = b->sy = FX(32); break;
+            case ANM_OFFSET_PLAYER + 66: b->sx = b->sy = FX(42); break;
+            case ANM_OFFSET_PLAYER + 67:
+            case ANM_OFFSET_PLAYER + 68: b->sx = b->sy = FX(48); break;
+            }
+        }
+        if (b->kind != PB_LASER) {
+            if (b->state == 1) {
+                anm_set_script(&b->vm, b->vm.script_id + 32);   /* its hit animation */
+            }
+            b->state = 2;
+            b->vx /= 8;
+            b->vy /= 8;
+        }
+    }
+    return damage;
 }

@@ -1,7 +1,7 @@
 /*
  * The player: a port of the decomp's Player.cpp (movement, focus, options, shots, the spawn and
  * invulnerability states). Positions are 16.16 PC pixels in the game region (384x448), as the PC.
- * Not yet: bombs, death (needs enemy bullets), items, Marisa B's lasers, homing on enemies.
+ * Not yet: bombs, items, Marisa B's lasers.
  */
 #ifndef PLAYER_H
 #define PLAYER_H
@@ -94,14 +94,23 @@ typedef struct {
     s32 respawn_timer, grace;
     s8 state, option_state, focused, shot;
     ShtLevel *levels;
+    s32 homing_x, homing_y;     /* the enemy homing shots chase this frame, or homing_x < -100 */
     PlayerBullet bullets[MAX_PLAYER_BULLETS];
 } Player;
 
 extern Player player;
 extern int player_power;        /* GameManager.currentPower, 0..128 */
+extern int player_lives, player_bombs, player_deaths, player_graze;
+extern int player_invincible;   /* the pause-menu code: hits do nothing */
 
 int player_init(int shot);      /* REIMU_A..MARISA_B; loads player00 or player01: 0, or -1 */
 void player_update(void);
-void player_draw(void);         /* the player, options and shots, over the playfield */
+void player_draw(void);
+
+/* for enemies and their bullets; positions and sizes 16.16, angles radians 16.16 */
+s32 player_angle_to(s32 x, s32 y);                      /* AngleToPlayer */
+int player_check_graze(s32 x, s32 y, s32 w, s32 h);     /* CheckGraze: 1 grazed */
+int player_check_collision(s32 x, s32 y, s32 w, s32 h); /* CheckCollision: 1 hit (and dies if alive) */
+s32 player_damage_to_enemy(s32 x, s32 y, s32 w, s32 h); /* CalcDamageToEnemy */         /* the player, options and shots, over the playfield */
 
 #endif

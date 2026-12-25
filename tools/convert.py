@@ -3,7 +3,8 @@
 
     tools/convert.py [--game game] [--out gen] [NAME ...]    (names like etama3; default: everything)
 
-Sprite sheets (every .anm) become gen/anm/NAME.spt; the 640x480 pictures (.jpg) become gen/bd/NAME.bd.
+Sprite sheets (every .anm) become gen/anm/NAME.spt; the 640x480 pictures (.jpg) become gen/bd/NAME.bd;
+the stage scripts (.ecl) become gen/ecl/NAME.ecs, in fixed point (tools/ecl.py).
 Everything is at half scale (the PC's 640x480 becomes 320x240): docs/roadmap.md has the reasons.
 
 The output is derived from game data: gen/ is ignored by git. Never commit it.
@@ -56,6 +57,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import anm as anmlib
+import ecl
 
 LEVEL_EDGES = (1 / 16, 0.25, 0.75)          # alpha level boundaries: none | faint | half | opaque
 GAP = 1
@@ -491,6 +493,16 @@ def main():
         data, size = convert_backdrop(path)
         open(os.path.join(a.out, 'bd', name + '.bd'), 'wb').write(data)
         print(f'{name:10} backdrop      {len(data):6} bytes  {size[0]}x{size[1]}')
+    os.makedirs(os.path.join(a.out, 'ecl'), exist_ok=True)
+    for path in sorted(glob.glob(os.path.join(a.game, '*', '*.ecl'))):
+        name = os.path.splitext(os.path.basename(path))[0]
+        if want and name not in want:
+            continue
+        data, warnings = ecl.convert(open(path, 'rb').read())
+        for w in warnings:
+            print(f'{name}: {w}')
+        open(os.path.join(a.out, 'ecl', name + '.ecs'), 'wb').write(data)
+        print(f'{name:10} stage script  {len(data):6} bytes')
 
 
 if __name__ == '__main__':
