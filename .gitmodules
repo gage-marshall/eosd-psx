@@ -1,0 +1,3 @@
+[submodule "ice-fairy"]
+	path = ice-fairy
+	url = https://github.com/gage-marshall/ice-fairy.git

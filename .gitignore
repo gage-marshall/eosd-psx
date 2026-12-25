@@ -1,0 +1,25 @@
+# NEVER COMMIT GAME DATA. This port contains code only. ZUN's assets (the .DATs, bgm, textures, ANM/ECL/STD/MSG
+# scripts, sounds, fonts) and anything converted or derived from them stay on the builder's machine.
+game/
+gen/
+build/
+*.DAT
+*.dat
+*.wav
+*.mid
+*.anm
+*.ecl
+*.std
+*.msg
+*.rpy
+*.exe
+*.bin
+*.cue
+*.tim
+*.vag
+*.xa
+*.str
+
+# local state
+.DS_Store
+__pycache__/
