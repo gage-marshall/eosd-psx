@@ -28,6 +28,7 @@
 #define VM_INTERP_MASK  0x0C00
 #define VM_NO_ZWRITE    0x1000
 #define VM_STOPPED      0x2000
+#define VM_FAST_ALPHA   0x4000  /* the engine's: a normal sprite under 50% drawn additively, colour scaled by alpha */
 
 typedef struct AnmSheet AnmSheet;
 
@@ -85,6 +86,8 @@ void anm_frame_begin(void);                     /* after frame_begin, before any
 void anm_draw_backdrop(int bright);             /* 0..255: 255 as it is, 0 black */
 int anm_draw_2d(AnmVm *vm);
 int anm_draw_2d_rotated(AnmVm *vm);
+int anm_draw_fast(AnmVm *vm);       /* the same, quicker for unrotated, unscaled, opaque white sprites */
+extern int anm_tint_uploads, anm_fast, anm_slow;        /* this frame's tinted CLUTs made, and draws */
 
 extern AnmSprite *anm_sprites[ANM_SPRITES];
 extern u8 *anm_scripts[ANM_SCRIPTS];

@@ -111,6 +111,8 @@ void player_draw(void);
 s32 player_angle_to(s32 x, s32 y);                      /* AngleToPlayer */
 int player_check_graze(s32 x, s32 y, s32 w, s32 h);     /* CheckGraze: 1 grazed */
 int player_check_collision(s32 x, s32 y, s32 w, s32 h); /* CheckCollision: 1 hit (and dies if alive) */
-s32 player_damage_to_enemy(s32 x, s32 y, s32 w, s32 h); /* CalcDamageToEnemy */         /* the player, options and shots, over the playfield */
+s32 player_damage_to_enemy(s32 x, s32 y, s32 w, s32 h); /* CalcDamageToEnemy */
+/* CalcLaserHitbox: a box (cx, cy) w x h in the laser's own frame, which turns by angle about (lx, ly) */
+int player_laser_hit(s32 cx, s32 cy, s32 w, s32 h, s32 lx, s32 ly, s32 angle, int can_graze);         /* the player, options and shots, over the playfield */
 
 #endif

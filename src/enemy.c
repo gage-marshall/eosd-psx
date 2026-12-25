@@ -9,6 +9,9 @@
 #include "rng.h"
 #include "host.h"
 #include "eclops.h"
+#include "gm.h"
+#include "item.h"
+#include "effect.h"
 
 #define REGION_X    FX(32)
 #define REGION_Y    FX(16)
@@ -26,14 +29,21 @@ static int sub_count;
 static u8 *timeline, *tl_ip;
 static s32 tl_time;
 static Enemy *bosses[8];
-static int boss_present, spell_ticks, spell_capturing, random_item_index;
+static int boss_present, spell_ticks, spell_capturing, random_spawn_index, random_table_index;
+
+/* g_RandomItems: what every third enemy without an item of its own drops */
+static u8 random_items[32] = {
+    ITEM_POWER_SMALL, ITEM_POWER_SMALL, ITEM_POINT, ITEM_POWER_SMALL, ITEM_POINT, ITEM_POWER_SMALL,
+    ITEM_POWER_SMALL, ITEM_POINT, ITEM_POINT, ITEM_POINT, ITEM_POWER_SMALL, ITEM_POWER_SMALL,
+    ITEM_POWER_SMALL, ITEM_POINT, ITEM_POINT, ITEM_POWER_SMALL, ITEM_POINT, ITEM_POWER_SMALL, ITEM_POINT,
+    ITEM_POWER_SMALL, ITEM_POINT, ITEM_POWER_SMALL, ITEM_POINT, ITEM_POWER_SMALL, ITEM_POINT,
+    ITEM_POWER_SMALL, ITEM_POWER_SMALL, ITEM_POINT, ITEM_POINT, ITEM_POINT, ITEM_POWER_SMALL, ITEM_POWER_BIG,
+};
 static Enemy template;
 static int warned[160];
 
 Enemy enemies[MAX_ENEMIES];
 int enemy_count, enemy_high_water;
-int difficulty = 1, rank = 16;
-s32 game_score;
 
 #define I32(p, n)   (((s32 *)(p))[n])
 #define S16(p, n)   (((s16 *)(p))[n])
@@ -468,7 +478,9 @@ restart:
                 e->shot.ex_f[n] = get_f(e, I32(a, 4 + n));
             }
             break;
-        case OP_ANM_DEATH_EFFECTS:      /* particles come with effects */
+        case OP_ANM_DEATH_EFFECTS:
+            e->death_particle = (s8)a[0];
+            e->death_spark = (s8)a[1];
             break;
         case OP_SHOOT_INTERVAL:
         case OP_SHOOT_INTERVAL_DELAYED:
@@ -490,12 +502,61 @@ restart:
         case OP_LASER_INDEX:
             e->laser_store = get_i(e, I32(a, 0));
             break;
-        case OP_LASER_TEST:             /* no lasers yet: never in use */
-            e->ctx.cmp = 1;
+        case OP_LASER_CREATE:
+        case OP_LASER_CREATE_AIMED:
+            {
+                Shooter ls;
+
+                ls.x = e->pos[0] + e->shoot_off[0];
+                ls.y = e->pos[1] + e->shoot_off[1];
+                ls.sprite = S16(a, 0);
+                ls.color = S16(a, 1);
+                ls.angle1 = get_f(e, I32(a, 1));
+                ls.speed1 = get_f(e, I32(a, 2));
+                ls.ex_f[0] = get_f(e, I32(a, 3));
+                ls.ex_f[1] = get_f(e, I32(a, 4));
+                ls.ex_f[2] = get_f(e, I32(a, 5));
+                ls.ex_f[3] = I32(a, 6);
+                for (n = 0; n < 5; n++)
+                    ls.ex_i[n] = I32(a, 7 + n);
+                ls.flags = (u32)I32(a, 12);
+                e->lasers[e->laser_store & 31] = (s8)laser_spawn(&ls, op == OP_LASER_CREATE_AIMED);
+            }
             break;
-        case OP_LASER_CREATE: case OP_LASER_CREATE_AIMED: case OP_LASER_ROTATE:
-        case OP_LASER_ROTATE_FROM_PLAYER: case OP_LASER_OFFSET: case OP_LASER_CANCEL: case OP_LASER_CLEAR_ALL:
-            unhandled(op);
+        case OP_LASER_ROTATE:
+        case OP_LASER_ROTATE_FROM_PLAYER:
+        case OP_LASER_TEST:
+        case OP_LASER_CANCEL:
+            {
+                int k = e->lasers[I32(a, 0) & 31];
+                Laser *l = k >= 0 ? &lasers[k] : 0;
+
+                if (op == OP_LASER_TEST)
+                    e->ctx.cmp = l && l->used ? 0 : 1;
+                else if (op == OP_LASER_CANCEL) {
+                    if (l && l->used && l->state < LASER_DESPAWNING) {
+                        l->state = LASER_DESPAWNING;
+                        l->timer = 0;
+                    }
+                } else if (l && op == OP_LASER_ROTATE)
+                    l->angle += get_f(e, I32(a, 1));
+                else if (l)
+                    l->angle = player_angle_to(l->x, l->y) + get_f(e, I32(a, 1));
+            }
+            break;
+        case OP_LASER_OFFSET:
+            {
+                int k = e->lasers[I32(a, 0) & 31];
+
+                if (k >= 0) {
+                    lasers[k].x = e->pos[0] + I32(a, 1);
+                    lasers[k].y = e->pos[1] + I32(a, 2);
+                }
+            }
+            break;
+        case OP_LASER_CLEAR_ALL:
+            for (n = 0; n < 32; n++)
+                e->lasers[n] = -1;
             break;
         case OP_BOSS_SET:
             if (I32(a, 0) >= 0) {
@@ -574,7 +635,7 @@ restart:
         case OP_SPELLCARD_END:
             if (spell_ticks) {
                 if (spell_ticks == 1)
-                    game_score += bullets_despawn_for_score(12800);
+                    bullets_despawn_for_score(12800, 1);
                 spell_ticks = 0;
             }
             break;
@@ -607,16 +668,23 @@ restart:
             break;
         case OP_ORBIT_EFFECT:           /* effects */
         case OP_EFFECT_SOUND:           /* sounds */
-        case OP_EFFECT_PARTICLE:
         case OP_DEBUG_WATCH:
         case OP_STD_UNPAUSE:            /* the stage background */
         case OP_BOSS_SET_LIFE_COUNT:    /* the HUD */
-        case OP_DROP_ITEM_ID:           /* items */
             break;
-        case OP_DROP_ITEMS:             /* items: the random numbers they take, so the rest keeps step */
+        case OP_EFFECT_PARTICLE:
+            effect_spawn(I32(a, 0), e->pos[0], e->pos[1], I32(a, 1), (u32)I32(a, 2));
+            break;
+        case OP_DROP_ITEM_ID:
+            item_spawn(e->pos[0], e->pos[1], I32(a, 0), ITEM_FALLING);
+            break;
+        case OP_DROP_ITEMS:             /* within 144 pixels: the first a big power item */
             for (n = 0; n < I32(a, 0); n++) {
-                fx_rand(FX(32));
-                fx_rand(FX(32));
+                s32 x = e->pos[0] + fx_rand(FX(144)) - FX(72);
+                s32 y = e->pos[1] + fx_rand(FX(144)) - FX(72);
+
+                item_spawn(x, y, player_power < MAX_POWER ? (n == 0 ? ITEM_POWER_BIG : ITEM_POWER_SMALL)
+                                                          : ITEM_POINT, ITEM_FALLING);
             }
             break;
         case OP_ENEMY_SET_HITBOX:
@@ -765,6 +833,8 @@ static void make_template(void)
     t->rank_speed_lo = -FX(1) / 2;
     t->rank_speed_hi = FX(1) / 2;
     t->color = 0xFFFFFFFF;
+    for (i = 0; i < 32; i++)
+        t->lasers[i] = -1;
 }
 
 static Enemy *spawn(int sub, s32 *pos, int life, int item, s32 score)
@@ -806,6 +876,10 @@ static void run_timeline(void)
     s32 score;
     Enemy *e;
 
+    /* the rank creeps up as the stage goes on, faster with fewer lives in hand */
+    i = (10 - player_lives) * 240;
+    if (tl_time > 0 && i > 0 && tl_time % i == 0)
+        subrank_up(100);
     while ((t = (s16 *)tl_ip)[0] >= 0) {
         if (tl_time == t[0]) {
             op = t[2];
@@ -923,7 +997,7 @@ int enemies_init(int stage)
         enemies[i].occupied = 0;
     for (i = 0; i < 8; i++)
         bosses[i] = 0;
-    boss_present = spell_ticks = spell_capturing = random_item_index = 0;
+    boss_present = spell_ticks = spell_capturing = random_spawn_index = random_table_index = 0;
     enemy_high_water = 0;
     make_template();
     copy(name, "stg0enm");
@@ -1021,6 +1095,7 @@ void enemies_update(void)
                     e->damageable = 0;
                     e->death_mode = 0;
                     boss_present = 0;
+                    effect_spawn(e->death_particle, e->pos[0], e->pos[1], 3, 0xFFFFFFFF);
                     break;
                 case 1:                         /* DisableInteraction */
                     game_score += e->score;
@@ -1033,14 +1108,26 @@ void enemies_update(void)
                     if (e->boss)
                         boss_present = 0;
                     /* fall through */
-                case 2:                         /* DropItemsOnly: items come later */
-                    if (e->item_drop == -1)
-                        random_item_index++;
+                case 2:                         /* DropItemsOnly */
+                    if (e->item_drop >= 0) {
+                        effect_spawn(e->death_spark + PARTICLE_SPARK, e->pos[0], e->pos[1], 3, 0xFFFFFFFF);
+                        item_spawn(e->pos[0], e->pos[1], e->item_drop, ITEM_FALLING);
+                    } else if (e->item_drop == ITEM_RANDOM) {
+                        if (random_spawn_index % 3 == 0) {
+                            effect_spawn(e->death_spark + PARTICLE_SPARK, e->pos[0], e->pos[1], 6, 0xFFFFFFFF);
+                            item_spawn(e->pos[0], e->pos[1], random_items[random_table_index], ITEM_FALLING);
+                            if (++random_table_index >= 32)
+                                random_table_index = 0;
+                        }
+                        random_spawn_index++;
+                    }
                     if (e->boss && !spell_ticks)
-                        game_score += bullets_despawn_for_score(12800);
+                        bullets_despawn_for_score(12800, 0);
                     e->life = 0;
                     break;
                 }
+                effect_spawn(e->death_particle, e->pos[0], e->pos[1], 1, 0xFFFFFFFF);
+                effect_spawn(e->death_spark + PARTICLE_SPARK, e->pos[0], e->pos[1], 4, 0xFFFFFFFF);
                 if (e->death_sub >= 0) {
                     reset_rank(e);
                     e->depth = 0;

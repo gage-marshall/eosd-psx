@@ -37,6 +37,7 @@ typedef struct {
     Shooter shot;
     s32 shoot_interval, shoot_timer;
     s32 laser_store;
+    s8 lasers[32];                  /* indices into the laser pool, or -1 */
     s32 limit[4];                   /* left, top, right, bottom */
     s32 life_cb_threshold, life_cb_sub, timer_cb_threshold, timer_cb_sub;
     s16 pose_default, pose_from_left, pose_from_right, pose_left, pose_right;
@@ -44,12 +45,11 @@ typedef struct {
     u8 occupied, interactable, contact, been_in_bounds, boss, damageable, shooting_disabled, mirrored;
     u8 has_limits, rotate_anm, disable_stack, invisible, timeout_spell, hit_delay, boss_id;
     s8 item_drop;
+    s8 death_particle, death_spark;
 } Enemy;
 
 extern Enemy enemies[MAX_ENEMIES];
 extern int enemy_count, enemy_high_water;
-extern int difficulty, rank;        /* GameManager: 0 Easy .. 3 Lunatic; rank 16 to start */
-extern s32 game_score;
 
 int enemies_init(int stage);        /* loads stgNenm(2) and ecldataN: 0, or -1 */
 void enemies_update(void);

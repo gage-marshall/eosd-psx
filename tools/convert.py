@@ -36,7 +36,7 @@ Sprite sheets
    16  u16 CLUTs (0, or 3 per palette: palette p's variant v is CLUT 3p + v), u16 0
    20  u16 PC width, height (the ANM header's)
    24  u32 offsets of the sprites, CLUTs, texels, script table; u32 script blob size
-   44  u32 0
+   44  u32 offset of the alpha table (0 if none): 256 u8 per palette, each entry's mean alpha (0..255)
    48  sprites, 16 bytes each: u16 id, u16 x, y, w, h (PC pixels), u8 u, v, w, h (texels), u16 palette
        CLUTs: 256 u16 each.  Texels: width x height, u8 (8bpp) or u16 (16bpp), rows top to bottom.
        Script table: u32 id, u32 offset into the blob; then the blob: the ANM's instructions with the same
@@ -274,7 +274,7 @@ def group_palettes(parts, n):
 def quantize(rgb, al, lev, pmap, npal):
     """Per palette: its texels' indices and entries. Returns the index image and the CLUTs."""
     idx = np.zeros(lev.shape, np.uint8)
-    rows, cols_all = [], np.zeros(lev.shape + (3,), np.float32)
+    rows, cols_all, alphas = [], np.zeros(lev.shape + (3,), np.float32), []
     for p in range(npal):
         m = pmap == p
         i, cols, alph, levs = palette(rgb[m], al[m], lev[m])
@@ -284,6 +284,10 @@ def quantize(rgb, al, lev, pmap, npal):
         tmp[sel] = cols[i[sel] - 1]
         cols_all[m] = tmp
         rows.append(cluts(cols, alph, levs))
+        row = np.zeros(256, np.uint8)
+        row[1:1 + len(alph)] = np.clip(np.round(alph * 255), 0, 255)
+        alphas.append(row)
+    quantize.alpha = np.concatenate(alphas)         # each entry's mean alpha, 0..255, per palette
     return idx, np.concatenate(rows), cols_all
 
 
@@ -427,20 +431,24 @@ def convert_sheet(path, name):
         c15 = to15(d)
         tex = np.where(lev == 3, np.where(c15 == 0, 0x0421, c15), np.where(lev == 2, c15 | 0x8000, 0))
         return pack_spt(name, a, flags, out_spr, tw, th, None, tex.astype(np.uint16), table, blob), info
-    return pack_spt(name, a, flags, out_spr, tw, th, clut, idx, table, blob), info
+    return pack_spt(name, a, flags, out_spr, tw, th, clut, idx, table, blob, quantize.alpha), info
 
 
-def pack_spt(name, a, flags, spr, tw, th, clut, tex, table, blob):
+def pack_spt(name, a, flags, spr, tw, th, clut, tex, table, blob, alpha=None):
     hdr = 48
     o_spr = hdr
     o_clut = o_spr + 16 * len(spr)
     o_tex = o_clut + (clut.nbytes if clut is not None else 0)
     o_scr = o_tex + (tex.nbytes if tex is not None else 0)
     o_scr = (o_scr + 3) & ~3
+    o_alpha = 0
+    if alpha is not None:
+        o_alpha = o_scr + 8 * len(table) + len(blob)
+        o_alpha = (o_alpha + 3) & ~3
     out = bytearray(b'SPT1')
     out += struct.pack('<HHHHHHHHHH', 2, flags, len(spr), len(table), tw, th,
                        len(clut) if clut is not None else 0, 0, a.width, a.height)
-    out += struct.pack('<IIIIII', o_spr, o_clut, o_tex, o_scr, len(blob), 0)
+    out += struct.pack('<IIIIII', o_spr, o_clut, o_tex, o_scr, len(blob), o_alpha)
     assert len(out) == hdr
     for s, u, v, w, h, pal in spr:
         out += struct.pack('<HHHHHBBBBH', s.id, s.x, s.y, s.w, s.h, u, v, w, h, pal)
@@ -452,6 +460,9 @@ def pack_spt(name, a, flags, spr, tw, th, clut, tex, table, blob):
     for sid, off in table:
         out += struct.pack('<II', sid, off)
     out += blob
+    if alpha is not None:
+        out += bytes(o_alpha - len(out))
+        out += alpha.tobytes()
     return bytes(out)
 
 

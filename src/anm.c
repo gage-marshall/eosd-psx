@@ -35,6 +35,7 @@ struct AnmSheet {
     int nspr, nclut;
     AnmSprite *spr;
     u16 *cluts;             /* every CLUT, in RAM too: tinted copies are made from them */
+    u8 *alpha;              /* each palette entry's alpha (256 a palette), or 0: for additive tints */
     int clut_row;           /* its first CLUT row */
 };
 
@@ -224,6 +225,12 @@ int anm_load(char *name, int id_offset)
         upload(clut_x(row + i), clut_y(row + i), 256, 1, (u32 *)((u8 *)loadbuf + o_clut + 512 * i));
     copy(sh->cluts, (u8 *)loadbuf + o_clut, nclut * 512);
     copy(blob, (u8 *)loadbuf + o_scr, nscr * 8 + blen);
+    sh->alpha = 0;
+    if (U32AT(loadbuf, 44) && nclut) {          /* 256 alphas a palette, a palette every 3 CLUTs */
+        sh->alpha = alloc(nclut / 3 * 256);
+        if (sh->alpha)
+            copy(sh->alpha, (u8 *)loadbuf + U32AT(loadbuf, 44), nclut / 3 * 256);
+    }
 
     tpage = (u16)(pages[page].x / 64 | pages[page].y / 256 << 4 | 1 << 7);
     for (i = 0; i < nspr; i++) {
@@ -590,9 +597,21 @@ done:
 
 #define XY(x, y)    ((u32)(y) << 16 | ((u32)(x) & 0xFFFF))
 
+int anm_tint_uploads, anm_fast, anm_slow;
+
 void anm_frame_begin(void)
 {
+    anm_tint_uploads = anm_fast = anm_slow = 0;
     cur_page = 0xFFFFFFFF;
+}
+
+/* prim, but a full packet buffer gets a scratch primitive (never drawn) instead of a null pointer */
+static u32 *pr(int words)
+{
+    static u32 scratch[16];
+    u32 *p = prim(words);
+
+    return p ? p : scratch;
 }
 
 static void set_page(u32 bits)
@@ -600,7 +619,7 @@ static void set_page(u32 bits)
     u32 *p;
 
     if (bits != cur_page) {
-        p = prim(1);
+        p = pr(1);
         p[0] = 0xE1000000 | bits | 1 << 10;         /* no dither; drawing to the display area allowed */
         cur_page = bits;
     }
@@ -626,12 +645,16 @@ static u16 tint(AnmSprite *s, int variant, u32 rgb)
     for (i = 0; i < 256; i++) {
         e = in[i];
         if (e) {
-            int er = (int)(e & 31) + r, eg = (int)(e >> 5 & 31) + g, eb = (int)(e >> 10 & 31) + b;
+            /* the additive variant is premultiplied: (texel + rgb) * alpha = its entry + rgb * alpha */
+            int k = variant == 1 && sh->alpha ? sh->alpha[256 * s->pal + i] : 255;
+            int er = (int)(e & 31) + r * k / 255, eg = (int)(e >> 5 & 31) + g * k / 255;
+            int eb = (int)(e >> 10 & 31) + b * k / 255;
             e = (e & 0x8000) | (u32)(er > 31 ? 31 : er) | (u32)(eg > 31 ? 31 : eg) << 5 |
                 (u32)(eb > 31 ? 31 : eb) << 10;
         }
         row[i] = (u16)e;
     }
+    anm_tint_uploads++;
     t = tint_next;
     tint_next = (tint_next + 1) % TINT_ROWS;
     if (tint_count < TINT_ROWS)
@@ -648,7 +671,7 @@ static void rect_prim(int x, int y, AnmSprite *s, u16 clut, u32 vcol, u32 abr)
     u32 *p;
 
     set_page(s->tpage | abr << 5);
-    p = prim(4);
+    p = pr(4);
     p[0] = 0x66000000 | vcol;                       /* textured rectangle, semi-transparent, modulated */
     p[1] = XY(x, y);
     p[2] = (u32)clut << 16 | s->v << 8 | s->u;
@@ -665,7 +688,7 @@ static void quad_prim(int *xy, AnmSprite *s, u16 clut, u32 vcol, u32 abr)
         u1 = 255;
     if (v1 > 255)
         v1 = 255;
-    p = prim(9);
+    p = pr(9);
     p[0] = 0x2E000000 | vcol;                       /* textured quad, semi-transparent, modulated */
     p[1] = XY(xy[0], xy[1]);
     p[2] = (u32)clut << 16 | v0 << 8 | u0;
@@ -680,7 +703,7 @@ static void quad_prim(int *xy, AnmSprite *s, u16 clut, u32 vcol, u32 abr)
 
 static void mask_mode(u32 bits)                     /* GP0(E6): 1 sets the mask bit, 2 checks it */
 {
-    u32 *p = prim(1);
+    u32 *p = pr(1);
 
     p[0] = 0xE6000000 | bits;
 }
@@ -692,15 +715,15 @@ static void dither_mask(int x0, int y0, int x1, int y1, int n)
     u32 *p;
 
     mask_mode(1);
-    p = prim(1);
+    p = pr(1);
     p[0] = 0xE2000000 | 31 | 31 << 5 | (DITHER_Y / 8) << 15;    /* window: 8x8 at the pattern */
     set_page(DITHER_PAGE | 1 << 5);
-    p = prim(4);
+    p = pr(4);
     p[0] = 0x67000000;                              /* textured rectangle, semi-transparent, raw */
     p[1] = XY(x0, y0);
     p[2] = (u32)DITHER_CLUT(n) << 16 | (y0 & 255) << 8 | (x0 & 255);
     p[3] = (u32)(y1 - y0) << 16 | (u32)(x1 - x0);
-    p = prim(1);
+    p = pr(1);
     p[0] = 0xE2000000;
     mask_mode(2);
 }
@@ -718,7 +741,7 @@ static void emit(AnmVm *vm, int quad, int *xy)
     u16 cl[3];
     int add = vm->flags & VM_COLOR_ADD, n = 0, i, x0, y0, x1, y1, v;
 
-    if (vm->flags & VM_ADDITIVE) {
+    if (vm->flags & VM_ADDITIVE || (vm->flags & VM_FAST_ALPHA && a < 128)) {
         abr = 1;
         cl[1] = add ? tint(s, 1, c & 0xFFFFFF) : (u16)(s->clut + 64);
         if (add)
@@ -808,13 +831,13 @@ void anm_draw_backdrop(int bright)
     u32 m = ((u32)bright * 257) >> 9, *p;
 
     set_page(BD_PAGE0);
-    p = prim(4);
+    p = pr(4);
     p[0] = 0x64000000 | m << 16 | m << 8 | m;       /* textured rectangle, opaque, modulated */
     p[1] = XY(0, 0);
     p[2] = 0;
     p[3] = 240 << 16 | 256;
     set_page(BD_PAGE1);
-    p = prim(4);
+    p = pr(4);
     p[0] = 0x64000000 | m << 16 | m << 8 | m;
     p[1] = XY(256, 0);
     p[2] = 0;
@@ -842,6 +865,30 @@ int anm_draw_2d(AnmVm *vm)
     xy[2] = xy[6] = RND(left + w2) >> 1;
     xy[5] = xy[7] = RND(top + h2) >> 1;
     emit(vm, 1, xy);
+    return 0;
+}
+
+/* anm_draw_2d_rotated, with a short way for the commonest sprite: unrotated, unscaled, opaque, normal
+   blend, white. The same rectangle as the long way, from the sprite's ready-made words. */
+int anm_draw_fast(AnmVm *vm)
+{
+    AnmSprite *s = vm->sprite;
+    u32 *p;
+
+    if (vm->rot[2] || vm->sx != FX(1) || vm->sy != FX(1) || vm->color != 0xFFFFFFFF ||
+        (vm->flags & (VM_VISIBLE | VM_VISIBLE_OVR | VM_ADDITIVE | VM_COLOR_ADD | VM_ANCHOR_LEFT |
+                      VM_ANCHOR_TOP | VM_FAST_ALPHA)) != (VM_VISIBLE | VM_VISIBLE_OVR) || !s)
+    {
+        anm_slow++;
+        return anm_draw_2d_rotated(vm);
+    }
+    anm_fast++;
+    set_page(s->tpage);
+    p = pr(4);
+    p[0] = 0x66808080;                              /* textured rectangle, semi-transparent, modulated */
+    p[1] = XY(RND(vm->pos[0] - ((s32)s->pw << 15)) >> 1, RND(vm->pos[1] - ((s32)s->ph << 15)) >> 1);
+    p[2] = s->tex_rect;
+    p[3] = s->size_rect;
     return 0;
 }
 

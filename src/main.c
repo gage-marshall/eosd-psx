@@ -37,6 +37,8 @@ int main(void)
         if (frame_gpu_lines > worst_gpu)
             worst_gpu = frame_gpu_lines;
     }
+    if (playing)
+        game_debug();
     printf("eosd: stopped at frame %d; worst frame: cpu %d lines, gpu %d lines (263 a frame)\n",
            (int)input_frame, (int)worst_cpu, (int)worst_gpu);
     return 0;

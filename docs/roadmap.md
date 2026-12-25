@@ -149,6 +149,21 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
   (`src/game.c`); test controls until items and the character select exist: L2/R2 power down/up a
   level, select changes the shot type.
   Not yet: bombs, death (needs enemy bullets), homing on enemies, Marisa B's lasers, shot sounds.
+- **Enemies, bullets, lasers, items, effects, done** (`src/enemy.c`, `bullet.c`, `item.c`, `effect.c`,
+  `gm.c`): the ECL interpreter and enemy manager, all bullet aim modes and effects, lasers with their
+  rotated hit test, items with the PC's collection rules and rank changes, particles. Not yet: the boss's
+  special moves and spell card names, bombs, sounds, the HUD, rank shown only as a number.
+- **Measured in the game (Stage 1, Hard midboss spell card, the heaviest so far):** the PC-style sprite
+  path costs about 400 cycles for the shortest case and 900 for the general one, so a frame with 136
+  bullets, mostly spawning or rotated, took about 390 lines of CPU, and a burst of 200 spawning bullets
+  took 315 lines of GPU. Those frames show as slowdown, as heavy moments do on the PC. Done so far: spawn
+  flares (big, faint, short-lived) draw additively with their colour scaled by alpha, one primitive
+  instead of a dithered pair (exact over dark backgrounds); opaque unrotated sprites take a short path;
+  the bullet layers are sorted in one walk. **Next:** the benchmark's design in the game: rotated corners
+  kept per bullet and updated when it turns, and the bullet update and draw in assembly.
+- **Constant alpha below 50% shows as a stipple grid** (the dither, made to hide fades, is permanent on
+  a sprite that stays faint; e.g. Reimu A's homing amulets). To decide: keep it, or draw such sprites
+  additively with scaled colour like the spawn flares (smooth, but too bright over a light background).
 - **A list node must be at most 16 words.** Larger linked-list nodes are corrupted on the SCPH-5501
   (64 words drew nothing; 252 drew garbage and hung the GPU). Hand-written loops write one node per
   primitive with the SDK's `prim_open`/`prim_close`.

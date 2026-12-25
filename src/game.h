@@ -8,5 +8,6 @@
 int game_init(int shot);        /* REIMU_A..MARISA_B: 0, or -1 */
 void game_update(void);
 void game_draw(void);
+void game_debug(void);          /* what's live, to the console: for test runs */
 
 #endif

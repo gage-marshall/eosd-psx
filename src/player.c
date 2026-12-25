@@ -7,6 +7,9 @@
 #include "input.h"
 #include "bullet.h"
 #include "fx.h"
+#include "gm.h"
+#include "item.h"
+#include "effect.h"
 
 #define REGION_X    FX(32)      /* the game region's place on the PC's 640x480 screen */
 #define REGION_Y    FX(16)
@@ -325,12 +328,25 @@ void player_update(void)
 {
     Player *p = &player;
     s32 f;
+    int i;
 
     if (p->state == PLAYER_DEAD) {
         if (p->respawn_timer) {
             /* the death-bomb window is these frames; then the loss (and power items, later) */
-            if (--p->respawn_timer == 0)
-                player_power = player_lives > 0 && player_power > POWER_PER_LEVEL ? player_power - POWER_PER_LEVEL : 0;
+            if (--p->respawn_timer == 0) {
+                full_power_index = 0;
+                if (player_lives > 0) {
+                    item_spawn(p->x, p->y, ITEM_POWER_BIG, ITEM_FROM_DEATH);
+                    for (i = 0; i < 5; i++)
+                        item_spawn(p->x, p->y, ITEM_POWER_SMALL, ITEM_FROM_DEATH);
+                    player_power = player_power <= POWER_PER_LEVEL ? 0 : player_power - POWER_PER_LEVEL;
+                } else {
+                    for (i = 0; i < 5; i++)
+                        item_spawn(p->x, p->y, ITEM_FULL_POWER, ITEM_FROM_DEATH);
+                    player_power = 0;
+                }
+                subrank_down(1600);
+            }
         } else {
             f = FX(p->state_timer) / 30;
             p->vm.sy = 3 * f + FX(1);
@@ -453,6 +469,8 @@ static int overlap(s32 x, s32 y, s32 w, s32 h, s32 x0, s32 y0, s32 x1, s32 y1)
 
 static void die(Player *p)
 {
+    effect_spawn(PARTICLE_FLASH, p->x, p->y, 1, 0xFF4040FF);     /* COLOR_NEON_BLUE */
+    effect_spawn(PARTICLE_SPARK_GREEN, p->x, p->y, 16, 0xFFFFFFFF);
     p->state = PLAYER_DEAD;
     p->state_timer = 0;
     player_deaths++;
@@ -469,7 +487,10 @@ int player_check_graze(s32 x, s32 y, s32 w, s32 h)
         return 0;
     if (player_graze < 9999)
         player_graze++;
-    return 1;                           /* score, rank and the spark come with the HUD */
+    effect_spawn(PARTICLE_SPARK_SMALL, (p->x + x) / 2, (p->y + y) / 2, 1, 0xFFFFFFFF);
+    add_score(500);
+    subrank_up(6);
+    return 1;                           /* the spark and the sound come with effects and sounds */
 }
 
 int player_check_collision(s32 x, s32 y, s32 w, s32 h)
@@ -510,9 +531,12 @@ s32 player_damage_to_enemy(s32 x, s32 y, s32 w, s32 h)
             case ANM_OFFSET_PLAYER + 68: b->sx = b->sy = FX(48); break;
             }
         }
+        if (b->kind == PB_ACCELERATE && b->lifetime % 6 == 0)
+            effect_spawn(PARTICLE_SPARK_RED, b->x, b->y, 1, 0xFFFFFFFF);
         if (b->kind != PB_LASER) {
             if (b->state == 1) {
                 anm_set_script(&b->vm, b->vm.script_id + 32);   /* its hit animation */
+                effect_spawn(PARTICLE_SPARK_RED, b->x, b->y, 1, 0xFFFFFFFF);
             }
             b->state = 2;
             b->vx /= 8;
@@ -520,4 +544,35 @@ s32 player_damage_to_enemy(s32 x, s32 y, s32 w, s32 h)
         }
     }
     return damage;
+}
+
+int player_laser_hit(s32 cx, s32 cy, s32 w, s32 h, s32 lx, s32 ly, s32 angle, int can_graze)
+{
+    Player *p = &player;
+    s32 c, sn, rx, ry, px, py, hb = 81920;      /* the hitbox's half size, 1.25 */
+    s32 x0 = cx - w / 2, y0 = cy - h / 2, x1 = cx + w / 2, y1 = cy + h / 2;
+
+    fx_sincosmul(&c, &sn, angle, FX(1));
+    rx = p->x - lx;
+    ry = p->y - ly;
+    px = fxmul(c, rx) + fxmul(sn, ry) + lx;     /* RotatePoint */
+    py = fxmul(c, ry) - fxmul(sn, rx) + ly;
+    if (!(px - hb > x1 || px + hb < x0 || py - hb > y1 || py + hb < y0)) {
+        if (p->state != PLAYER_ALIVE || player_invincible)
+            return 0;
+        die(p);
+        return 1;
+    }
+    if (!can_graze)
+        return 0;
+    if (px - hb > x1 + FX(48) || px + hb < x0 - FX(48) || py - hb > y1 + FX(48) || py + hb < y0 - FX(48))
+        return 0;
+    if (p->state == PLAYER_DEAD || p->state == PLAYER_SPAWNING)
+        return 0;
+    if (player_graze < 9999)
+        player_graze++;
+    effect_spawn(PARTICLE_SPARK_SMALL, p->x, p->y, 1, 0xFFFFFFFF);
+    add_score(500);
+    subrank_up(6);
+    return 2;
 }

@@ -65,13 +65,34 @@ typedef struct {
     u8 state, type, height, grazed;
 } Bullet;
 
+#define MAX_ENEMY_LASERS    64
+#define LASER_START_DELAY   0
+#define LASER_ACTIVE        1
+#define LASER_DESPAWNING    2
+
+typedef struct {
+    AnmVm vm, glow;
+    s32 x, y, angle;            /* where it starts and its direction (radians) */
+    s32 start, end;             /* its two ends' distances from (x, y) */
+    s32 max_length, max_width, speed;
+    s32 start_time, hitbox_start, duration, despawn_time, hitbox_end_delay;
+    s32 timer;
+    u16 flags;
+    s16 color;
+    u8 state, used;
+} Laser;
+
+extern Laser lasers[MAX_ENEMY_LASERS];
 extern Bullet bullets[MAX_ENEMY_BULLETS];
 extern int bullet_count;
 
 int bullets_init(void);         /* loads etama3 and etama4, sets up the templates: 0, or -1 */
 void bullets_spawn_pattern(Shooter *s);
-void bullets_despawn(int items);            /* DespawnBullets (no items yet) */
-int bullets_despawn_for_score(int max);     /* DespawnBulletsForScore: the bonus */
+/* SpawnLaserPattern, from a shooter whose ex_f are the start and end offsets, max length and width,
+   and ex_i the start time, duration, despawn time, hitbox start and end delay: its index, or -1 */
+int laser_spawn(Shooter *s, int aimed);
+void bullets_despawn(int items);            /* DespawnBullets: with items, every one a star */
+int bullets_despawn_for_score(int max, int items);  /* DespawnBulletsForScore: adds and returns the bonus */
 void bullets_update(void);
 void bullets_draw(void);
 
