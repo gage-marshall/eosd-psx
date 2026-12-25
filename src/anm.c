@@ -826,6 +826,22 @@ static int drawable(AnmVm *vm)
     return vm->sprite && (vm->flags & VM_VISIBLE) && (vm->flags & VM_VISIBLE_OVR) && vm->color != 0;
 }
 
+/* the playfield darkened, for the bombs: black at level of 255. The GPU can only halve what is there,
+   so it goes in steps: none, 50% (one black 50/50 rectangle), 75% (two) */
+void anm_darken(int level)
+{
+    int n = level < 64 ? 0 : level < 160 ? 1 : 2;
+    u32 *p;
+
+    set_page(0);                                    /* blend mode 0: (B + F) / 2, with F black */
+    while (n-- > 0) {
+        p = pr(3);
+        p[0] = 0x62000000;                          /* flat rectangle, semi-transparent, black */
+        p[1] = XY(16, 8);                           /* the game region, (32, 16) on the PC */
+        p[2] = 224 << 16 | 192;
+    }
+}
+
 void anm_draw_backdrop(int bright)
 {
     u32 m = ((u32)bright * 257) >> 9, *p;
@@ -889,6 +905,49 @@ int anm_draw_fast(AnmVm *vm)
     p[1] = XY(RND(vm->pos[0] - ((s32)s->pw << 15)) >> 1, RND(vm->pos[1] - ((s32)s->ph << 15)) >> 1);
     p[2] = s->tex_rect;
     p[3] = s->size_rect;
+    return 0;
+}
+
+int anm_draw_cached(AnmVm *vm, AnmCorners *c)
+{
+    AnmSprite *s = vm->sprite;
+    s32 x, y, hw, hh, sn, cs, cx, cy;
+    u32 *p;
+    int i;
+
+    if (vm->rot[2] == 0 || vm->color != 0xFFFFFFFF ||
+        (vm->flags & (VM_VISIBLE | VM_VISIBLE_OVR | VM_ADDITIVE | VM_COLOR_ADD | VM_ANCHOR_LEFT |
+                      VM_ANCHOR_TOP | VM_FAST_ALPHA)) != (VM_VISIBLE | VM_VISIBLE_OVR) || !s)
+        return anm_draw_fast(vm);
+    if (c->rot != vm->rot[2] || c->spr != s || c->sx != vm->sx || c->sy != vm->sy) {
+        c->rot = vm->rot[2];                        /* as anm_draw_2d_rotated works them out */
+        c->spr = s;
+        c->sx = vm->sx;
+        c->sy = vm->sy;
+        hw = RND((s->pw * vm->sx) >> 1) * 8;
+        hh = RND((s->ph * vm->sy) >> 1) * 8;
+        sn = isin14(vm->rot[2]);
+        cs = icos14(vm->rot[2]);
+        for (i = 0; i < 4; i++) {
+            cx = i & 1 ? hw : -hw;
+            cy = i & 2 ? hh : -hh;
+            c->d[2 * i] = (s16)((cx * cs + cy * sn) >> 14);
+            c->d[2 * i + 1] = (s16)((cy * cs - cx * sn) >> 14);
+        }
+    }
+    x = RND(vm->pos[0]) * 8 + 8;
+    y = RND(vm->pos[1]) * 8 + 8;
+    p = pr(9);
+    p[0] = 0x2E808080;                              /* textured quad, semi-transparent, modulated */
+    p[1] = XY((x + c->d[0]) >> 4, (y + c->d[1]) >> 4);
+    p[2] = s->tex_rect;
+    p[3] = XY((x + c->d[2]) >> 4, (y + c->d[3]) >> 4);
+    p[4] = s->tex_q1;                               /* carries the texture page: normal blend */
+    p[5] = XY((x + c->d[4]) >> 4, (y + c->d[5]) >> 4);
+    p[6] = s->tex_q2;
+    p[7] = XY((x + c->d[6]) >> 4, (y + c->d[7]) >> 4);
+    p[8] = s->tex_q3;
+    cur_page = s->tpage;
     return 0;
 }
 

@@ -29,7 +29,7 @@ static int sub_count;
 static u8 *timeline, *tl_ip;
 static s32 tl_time;
 static Enemy *bosses[8];
-static int boss_present, spell_ticks, spell_capturing, random_spawn_index, random_table_index;
+static int boss_present, spell_ticks, spell_capturing, spell_bomb_tick, random_spawn_index, random_table_index;
 
 /* g_RandomItems: what every third enemy without an item of its own drops */
 static u8 random_items[32] = {
@@ -987,6 +987,17 @@ static void copy(char *d, char *s)
         ;
 }
 
+void enemy_spell_failed(void)          /* the player died: no capture */
+{
+    spell_capturing = 0;
+}
+
+void enemy_bomb_used(void)
+{
+    spell_capturing = 0;
+    spell_bomb_tick = spell_ticks;
+}
+
 int enemies_init(int stage)
 {
     char name[24];
@@ -997,7 +1008,7 @@ int enemies_init(int stage)
         enemies[i].occupied = 0;
     for (i = 0; i < 8; i++)
         bosses[i] = 0;
-    boss_present = spell_ticks = spell_capturing = random_spawn_index = random_table_index = 0;
+    boss_present = spell_ticks = spell_capturing = spell_bomb_tick = random_spawn_index = random_table_index = 0;
     enemy_high_water = 0;
     make_template();
     copy(name, "stg0enm");
@@ -1030,6 +1041,7 @@ void enemies_update(void)
     Enemy *e = enemies;
     int i, j, before;
     s32 damage, hw, hh;
+    int by_bomb;
 
     run_timeline();
     enemy_count = 0;
@@ -1066,19 +1078,24 @@ void enemies_update(void)
                 e->vms[j].script_id = NO_SCRIPT;
         if (e->been_in_bounds && !e->invisible) {
             before = e->life;
+            by_bomb = 0;
             if (e->contact && e->interactable) {
                 hw = fxdiv(e->hit[0], FX(3) / 2);
                 hh = fxdiv(e->hit[1], FX(3) / 2);
-                if (player_check_collision(e->pos[0], e->pos[1], hw, hh) && e->interactable && !e->boss)
+                if (player_check_collision(e->pos[0], e->pos[1], hw, hh) == 1 && e->interactable && !e->boss)
                     e->life -= 10;
             }
             if (e->interactable) {
-                damage = player_damage_to_enemy(e->pos[0], e->pos[1], e->hit[0], e->hit[1]);
+                damage = player_damage_to_enemy(e->pos[0], e->pos[1], e->hit[0], e->hit[1], &by_bomb);
                 if (damage > 70)
                     damage = 70;
                 game_score += damage / 5 * 10;
-                if (spell_ticks)                /* no bombs yet, so never hit by one */
-                    damage = damage > 7 ? damage / 7 : damage ? 1 : 0;
+                if (spell_ticks) {              /* spell cards resist: shots a seventh, */
+                    if (!by_bomb)
+                        damage = damage > 7 ? damage / 7 : damage ? 1 : 0;
+                    else if (spell_bomb_tick)   /* a bomb a third if it began after the card */
+                        damage = damage > 3 ? damage / 3 : damage ? 1 : 0;
+                }
                 if (e->damageable)
                     e->life -= damage;
                 if (player.homing_y < e->pos[1]) {
@@ -1111,11 +1128,11 @@ void enemies_update(void)
                 case 2:                         /* DropItemsOnly */
                     if (e->item_drop >= 0) {
                         effect_spawn(e->death_spark + PARTICLE_SPARK, e->pos[0], e->pos[1], 3, 0xFFFFFFFF);
-                        item_spawn(e->pos[0], e->pos[1], e->item_drop, ITEM_FALLING);
+                        item_spawn(e->pos[0], e->pos[1], e->item_drop, by_bomb);
                     } else if (e->item_drop == ITEM_RANDOM) {
                         if (random_spawn_index % 3 == 0) {
                             effect_spawn(e->death_spark + PARTICLE_SPARK, e->pos[0], e->pos[1], 6, 0xFFFFFFFF);
-                            item_spawn(e->pos[0], e->pos[1], random_items[random_table_index], ITEM_FALLING);
+                            item_spawn(e->pos[0], e->pos[1], random_items[random_table_index], by_bomb);
                             if (++random_table_index >= 32)
                                 random_table_index = 0;
                         }

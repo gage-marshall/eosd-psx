@@ -83,9 +83,19 @@ int anm_set_sprite(AnmVm *vm, int sprite_id);
 
 /* drawing, into this frame's list, in call order */
 void anm_frame_begin(void);                     /* after frame_begin, before any drawing below */
+void anm_darken(int level);                     /* the playfield, black at level of 255 (bombs) */
 void anm_draw_backdrop(int bright);             /* 0..255: 255 as it is, 0 black */
 int anm_draw_2d(AnmVm *vm);
 int anm_draw_2d_rotated(AnmVm *vm);
+/* a sprite's rotated corners, kept by its owner and worked out again only when its turn, scale or
+   sprite changes: offsets from the centre in 16ths of a PSX pixel */
+typedef struct {
+    s32 rot, sx, sy;
+    AnmSprite *spr;
+    s16 d[8];
+} AnmCorners;
+
+int anm_draw_cached(AnmVm *vm, AnmCorners *c);  /* anm_draw_fast, with rotated sprites kept in c */
 int anm_draw_fast(AnmVm *vm);       /* the same, quicker for unrotated, unscaled, opaque white sprites */
 extern int anm_tint_uploads, anm_fast, anm_slow;        /* this frame's tinted CLUTs made, and draws */
 

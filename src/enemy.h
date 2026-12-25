@@ -54,5 +54,7 @@ extern int enemy_count, enemy_high_water;
 int enemies_init(int stage);        /* loads stgNenm(2) and ecldataN: 0, or -1 */
 void enemies_update(void);
 void enemies_draw(void);
+void enemy_spell_failed(void);  /* the player died during a spell card */
+void enemy_bomb_used(void);     /* a bomb: no capture, and the card's damage rule changes */
 
 #endif

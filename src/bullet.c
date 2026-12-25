@@ -524,15 +524,21 @@ void bullets_update(void)
             } else
                 b->oob = 0;
             if (!b->grazed) {
-                if (player_check_graze(b->x, b->y, b->gw, b->gh)) {
+                r = player_check_graze(b->x, b->y, b->gw, b->gh);
+                if (r == 1) {
                     b->grazed = 1;
                     goto grazed;
+                } else if (r == 2) {            /* a bomb's cancel region: a star for it */
+                    start_despawn(b);
+                    item_spawn(b->x, b->y, ITEM_STAR, ITEM_MAGNETED);
                 }
             } else {
             grazed:
                 r = player_check_collision(b->x, b->y, b->gw, b->gh);
                 if (r)
                     start_despawn(b);
+                if (r == 2)
+                    item_spawn(b->x, b->y, ITEM_STAR, ITEM_MAGNETED);
             }
             anm_run(&b->vm);
             break;
@@ -561,7 +567,7 @@ static void draw_one(Bullet *b)
         vm->flags |= VM_FAST_ALPHA;             /* the flares: one primitive each, not a dithered pair */
     if (vm->autorotate)
         vm->rot[2] = (s32)fx_ba(FX_HALF_PI - b->angle);
-    anm_draw_fast(vm);
+    anm_draw_cached(vm, &b->corners);
 }
 
 static Bullet *layers[4][MAX_ENEMY_BULLETS];

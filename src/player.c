@@ -10,6 +10,7 @@
 #include "gm.h"
 #include "item.h"
 #include "effect.h"
+#include "enemy.h"
 
 #define REGION_X    FX(32)      /* the game region's place on the PC's 640x480 screen */
 #define REGION_Y    FX(16)
@@ -114,6 +115,11 @@ int player_init(int shot)
     p->respawn_timer = 8;
     p->grace = 0;
     p->homing_x = p->homing_y = FX(-999);
+    p->bomb.active = 0;
+    p->bomb_slow = 0;
+    p->particle_timer = 0;
+    for (i = 0; i < PLAYER_REGIONS; i++)
+        p->damage[i].w = p->cancel[i].w = 0;
     return 0;
 }
 
@@ -248,6 +254,10 @@ static void handle_inputs(Player *p)
         anm_set_script(&p->vm, SCRIPT_PLAYER_STOP_RIGHT);
     p->prev_vx = vx;
 
+    if (p->bomb_slow) {                     /* Master Spark: 0.3 */
+        vx = fxmul(vx, 19661);
+        vy = fxmul(vy, 19661);
+    }
     p->x += vx;
     p->y += vy;
     if (p->x < MOVE_X0)
@@ -330,6 +340,20 @@ void player_update(void)
     s32 f;
     int i;
 
+    for (i = 0; i < PLAYER_REGIONS; i++)
+        p->damage[i].w = p->cancel[i].w = 0;
+    if (p->bomb.active)
+        bomb_update(p);
+    else if (p->respawn_timer != 0 && player_bombs > 0 && (input_pressed & BTN_BOMB)) {
+        /* a bomb; in the frames just after a hit (respawn_timer) it saves the life */
+        player_bombs--;
+        p->bomb.active = 1;
+        p->bomb.timer = 0;
+        p->bomb.duration = 999;
+        bomb_update(p);
+        enemy_bomb_used();
+        subrank_down(200);
+    }
     if (p->state == PLAYER_DEAD) {
         if (p->respawn_timer) {
             /* the death-bomb window is these frames; then the loss (and power items, later) */
@@ -440,6 +464,7 @@ void player_draw(void)
         b->vm.pos[1] = b->y + REGION_Y;
         anm_draw_2d_rotated(&b->vm);
     }
+    bomb_draw(p);
     p->vm.pos[0] = p->x + REGION_X;
     p->vm.pos[1] = p->y + REGION_Y;
     anm_draw_2d(&p->vm);
@@ -467,8 +492,9 @@ static int overlap(s32 x, s32 y, s32 w, s32 h, s32 x0, s32 y0, s32 x1, s32 y1)
     return !(x0 > x + w || y0 > y + h || x1 < x - w || y1 < y - h);
 }
 
-static void die(Player *p)
+void player_die(Player *p)
 {
+    enemy_spell_failed();
     effect_spawn(PARTICLE_FLASH, p->x, p->y, 1, 0xFF4040FF);     /* COLOR_NEON_BLUE */
     effect_spawn(PARTICLE_SPARK_GREEN, p->x, p->y, 16, 0xFFFFFFFF);
     p->state = PLAYER_DEAD;
@@ -477,39 +503,62 @@ static void die(Player *p)
     p->laser_timer[0] = p->laser_timer[1] = 2;
 }
 
+/* the bullet's box (x, y) w x h touches a bomb's cancel region */
+static int in_cancel(Player *p, s32 x, s32 y, s32 w, s32 h)
+{
+    Region *r = p->cancel;
+    int i;
+
+    for (i = 0; i < PLAYER_REGIONS; i++, r++)
+        if (r->w && overlap(x, y, w, h, r->x - r->w / 2, r->y - r->h / 2, r->x + r->w / 2, r->y + r->h / 2))
+            return 1;
+    return 0;
+}
+
+/* ScoreGraze: since 1.02b a bomb's grazes score but are not counted */
+static void score_graze(Player *p, s32 x, s32 y)
+{
+    if (!p->bomb.active && player_graze < 9999)
+        player_graze++;
+    effect_spawn(PARTICLE_SPARK_SMALL, x, y, 1, 0xFFFFFFFF);
+    add_score(500);
+    subrank_up(6);
+}
+
 int player_check_graze(s32 x, s32 y, s32 w, s32 h)
 {
     Player *p = &player;
 
+    if (in_cancel(p, x, y, w + FX(40), h + FX(40)))
+        return 2;
     if (p->state == PLAYER_DEAD || p->state == PLAYER_SPAWNING)
         return 0;
     if (!overlap(x, y, w + FX(40), h + FX(40), p->hit_x0, p->hit_y0, p->hit_x1, p->hit_y1))
         return 0;
-    if (player_graze < 9999)
-        player_graze++;
-    effect_spawn(PARTICLE_SPARK_SMALL, (p->x + x) / 2, (p->y + y) / 2, 1, 0xFFFFFFFF);
-    add_score(500);
-    subrank_up(6);
-    return 1;                           /* the spark and the sound come with effects and sounds */
+    score_graze(p, (p->x + x) / 2, (p->y + y) / 2);
+    return 1;                           /* the sound comes with sounds */
 }
 
 int player_check_collision(s32 x, s32 y, s32 w, s32 h)
 {
     Player *p = &player;
 
+    if (in_cancel(p, x, y, w, h))
+        return 2;
     if (!overlap(x, y, w, h, p->hit_x0, p->hit_y0, p->hit_x1, p->hit_y1))
         return 0;
     if (player_invincible)
         return 0;                       /* the shot passes through */
     if (p->state == PLAYER_ALIVE)
-        die(p);
+        player_die(p);
     return 1;
 }
 
-s32 player_damage_to_enemy(s32 x, s32 y, s32 w, s32 h)
+s32 player_damage_to_enemy(s32 x, s32 y, s32 w, s32 h, int *by_bomb)
 {
     Player *p = &player;
     PlayerBullet *b = p->bullets;
+    Region *r = p->damage;
     s32 damage = 0, ex0 = x - w / 2, ey0 = y - h / 2, ex1 = x + w / 2, ey1 = y + h / 2;
     int i;
 
@@ -518,7 +567,10 @@ s32 player_damage_to_enemy(s32 x, s32 y, s32 w, s32 h)
             continue;
         if (!overlap(b->x, b->y, b->sx, b->sy, ex0, ey0, ex1, ey1))
             continue;
-        damage += b->damage;
+        if (!p->bomb.active)
+            damage += b->damage;
+        else                            /* shots do a third during a bomb */
+            damage += b->damage / 3 ? b->damage / 3 : 1;
         if (b->kind == PB_ACCELERATE) {
             b->damage /= 4;
             if (!b->damage)
@@ -543,6 +595,19 @@ s32 player_damage_to_enemy(s32 x, s32 y, s32 w, s32 h)
             b->vy /= 8;
         }
     }
+    for (i = 0; i < PLAYER_REGIONS; i++, r++) {
+        if (r->w <= 0)
+            continue;
+        if (!overlap(r->x, r->y, r->w, r->h, ex0, ey0, ex1, ey1))
+            continue;
+        damage += r->damage;
+        if (i < BOMB_PROJECTILES)
+            p->bomb.dealt[i] += r->damage;
+        if (++p->particle_timer % 4 == 0)
+            effect_spawn(PARTICLE_BOMB_FLASH, x, y, 1, 0xFFFFFFFF);
+        if (p->bomb.active)
+            *by_bomb = 1;
+    }
     return damage;
 }
 
@@ -560,7 +625,7 @@ int player_laser_hit(s32 cx, s32 cy, s32 w, s32 h, s32 lx, s32 ly, s32 angle, in
     if (!(px - hb > x1 || px + hb < x0 || py - hb > y1 || py + hb < y0)) {
         if (p->state != PLAYER_ALIVE || player_invincible)
             return 0;
-        die(p);
+        player_die(p);
         return 1;
     }
     if (!can_graze)
@@ -569,10 +634,6 @@ int player_laser_hit(s32 cx, s32 cy, s32 w, s32 h, s32 lx, s32 ly, s32 angle, in
         return 0;
     if (p->state == PLAYER_DEAD || p->state == PLAYER_SPAWNING)
         return 0;
-    if (player_graze < 9999)
-        player_graze++;
-    effect_spawn(PARTICLE_SPARK_SMALL, p->x, p->y, 1, 0xFFFFFFFF);
-    add_score(500);
-    subrank_up(6);
+    score_graze(p, p->x, p->y);
     return 2;
 }

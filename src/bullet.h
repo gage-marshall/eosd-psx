@@ -53,6 +53,7 @@ typedef struct {                /* EnemyShooter */
 
 typedef struct {
     AnmVm vm;                   /* whichever of its animations is running */
+    AnmCorners corners;         /* its quad, while it keeps its turn */
     s32 x, y, vx, vy;
     s32 accx, accy;             /* EX_ACCELERATION */
     s32 speed, angle;

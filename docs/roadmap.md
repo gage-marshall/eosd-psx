@@ -151,16 +151,23 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
   Not yet: bombs, death (needs enemy bullets), homing on enemies, Marisa B's lasers, shot sounds.
 - **Enemies, bullets, lasers, items, effects, done** (`src/enemy.c`, `bullet.c`, `item.c`, `effect.c`,
   `gm.c`): the ECL interpreter and enemy manager, all bullet aim modes and effects, lasers with their
-  rotated hit test, items with the PC's collection rules and rank changes, particles. Not yet: the boss's
-  special moves and spell card names, bombs, sounds, the HUD, rank shown only as a number.
+  rotated hit test, items with the PC's collection rules and rank changes, particles. Stage 1 plays to
+  the end of Rumia's fight with no opcode left unhandled.
+- **Bombs, done** (`src/bomb.c`, from `BombData.cpp`): all four, with the death-bomb window, bullets in
+  a bomb's reach turned into stars, the damage rules during spell cards, and drops pulled straight in.
+  The playfield darkens in steps (50%, then 75% for the PC's 69%): the GPU's blend can only halve.
+  Not yet: the bomb's name and portrait (HUD), sounds, the screen shake.
+- Not yet in phase 3: later stages' special moves (`EX_INS_CALL`, from Stage 2), spell card names and
+  bonuses (with the HUD), the boss orbit effect, sounds.
 - **Measured in the game (Stage 1, Hard midboss spell card, the heaviest so far):** the PC-style sprite
   path costs about 400 cycles for the shortest case and 900 for the general one, so a frame with 136
   bullets, mostly spawning or rotated, took about 390 lines of CPU, and a burst of 200 spawning bullets
   took 315 lines of GPU. Those frames show as slowdown, as heavy moments do on the PC. Done so far: spawn
   flares (big, faint, short-lived) draw additively with their colour scaled by alpha, one primitive
   instead of a dithered pair (exact over dark backgrounds); opaque unrotated sprites take a short path;
-  the bullet layers are sorted in one walk. **Next:** the benchmark's design in the game: rotated corners
-  kept per bullet and updated when it turns, and the bullet update and draw in assembly.
+  the bullet layers are sorted in one walk; each bullet keeps its rotated corners until it turns (checked
+  pixel for pixel against the long way). **Next:** the bullet update and draw, and bullet spawning (200 at
+  once in a burst), in assembly.
 - **Constant alpha below 50% shows as a stipple grid** (the dither, made to hide fades, is permanent on
   a sprite that stays faint; e.g. Reimu A's homing amulets). To decide: keep it, or draw such sprites
   additively with scaled colour like the spawn flares (smooth, but too bright over a light background).

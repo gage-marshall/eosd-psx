@@ -1,7 +1,7 @@
 /*
  * The player: a port of the decomp's Player.cpp (movement, focus, options, shots, the spawn and
  * invulnerability states). Positions are 16.16 PC pixels in the game region (384x448), as the PC.
- * Not yet: bombs, items, Marisa B's lasers.
+ * Bombs are in bomb.c. Not yet: Marisa B's lasers.
  */
 #ifndef PLAYER_H
 #define PLAYER_H
@@ -81,6 +81,21 @@ typedef struct {
     s8 laser, spawn;
 } PlayerBullet;
 
+#define BOMB_PROJECTILES    8
+#define BOMB_VMS            32      /* 4 a projectile */
+#define PLAYER_REGIONS      9       /* the PC has 32 damage and 16 cancel regions; its bombs use 9 */
+
+typedef struct {                /* PlayerBombInfo */
+    s32 active, timer, duration;
+    s32 state[BOMB_PROJECTILES], custom[BOMB_PROJECTILES], dealt[BOMB_PROJECTILES];
+    s32 x[BOMB_PROJECTILES], y[BOMB_PROJECTILES], vx[BOMB_PROJECTILES], vy[BOMB_PROJECTILES];
+    AnmVm vms[BOMB_VMS];
+} Bomb;
+
+typedef struct {                /* a damage or bullet-cancel region: centre and size; w 0 when unused */
+    s32 x, y, w, h, damage;
+} Region;
+
 typedef struct {
     AnmVm vm, option_vm[2];
     s32 x, y;
@@ -95,6 +110,10 @@ typedef struct {
     s8 state, option_state, focused, shot;
     ShtLevel *levels;
     s32 homing_x, homing_y;     /* the enemy homing shots chase this frame, or homing_x < -100 */
+    Bomb bomb;
+    Region damage[PLAYER_REGIONS], cancel[PLAYER_REGIONS];
+    s32 particle_timer;
+    u8 bomb_slow;               /* Marisa B's bomb: 0.3 of the speed */
     PlayerBullet bullets[MAX_PLAYER_BULLETS];
 } Player;
 
@@ -109,10 +128,17 @@ void player_draw(void);
 
 /* for enemies and their bullets; positions and sizes 16.16, angles radians 16.16 */
 s32 player_angle_to(s32 x, s32 y);                      /* AngleToPlayer */
-int player_check_graze(s32 x, s32 y, s32 w, s32 h);     /* CheckGraze: 1 grazed */
-int player_check_collision(s32 x, s32 y, s32 w, s32 h); /* CheckCollision: 1 hit (and dies if alive) */
-s32 player_damage_to_enemy(s32 x, s32 y, s32 w, s32 h); /* CalcDamageToEnemy */
+int player_check_graze(s32 x, s32 y, s32 w, s32 h);     /* CheckGraze: 1 grazed, 2 cancelled by a bomb */
+/* CheckCollision: 1 hit (and dies if alive), 2 in a bomb's cancel region */
+int player_check_collision(s32 x, s32 y, s32 w, s32 h);
+/* CalcDamageToEnemy; *by_bomb set when a bomb's region hit it */
+s32 player_damage_to_enemy(s32 x, s32 y, s32 w, s32 h, int *by_bomb);
+
+/* bomb.c */
+void bomb_update(Player *p);    /* the bomb's Calc, while it runs */
+void bomb_draw(Player *p);
+void player_die(Player *p);     /* Die */
 /* CalcLaserHitbox: a box (cx, cy) w x h in the laser's own frame, which turns by angle about (lx, ly) */
-int player_laser_hit(s32 cx, s32 cy, s32 w, s32 h, s32 lx, s32 ly, s32 angle, int can_graze);         /* the player, options and shots, over the playfield */
+int player_laser_hit(s32 cx, s32 cy, s32 w, s32 h, s32 lx, s32 ly, s32 angle, int can_graze);
 
 #endif
