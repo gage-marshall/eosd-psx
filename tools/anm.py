@@ -101,3 +101,35 @@ def load(path, with_texture=True):
             a = np.ones(rgb.shape[:2], np.float32)
         anm.rgb, anm.a = _fit(rgb, w, h), _fit(a, w, h)
     return anm
+
+
+# ANM instructions: <hBB time, opcode, argument bytes>, then the arguments.
+# Argument formats by opcode, from the decomp's AnmManager::RunAnm.
+OPS = {
+    0: ('delete', ''), 1: ('sprite', 'i'), 2: ('scale', 'ff'), 3: ('alpha', 'i'),
+    4: ('color', 'I'), 5: ('jump', 'i'), 6: ('nop', ''), 7: ('flipx', ''), 8: ('flipy', ''),
+    9: ('rotation', 'fff'), 10: ('rotspeed', 'fff'), 11: ('scalespeed', 'ff'),
+    12: ('alphainterp', 'ii'), 13: ('additive', ''), 14: ('normal', ''), 15: ('static', ''),
+    16: ('spriterand', 'ii'), 17: ('move', 'fff'), 18: ('movelinear', 'fffi'),
+    19: ('movedecel', 'fffi'), 20: ('movedecelfast', 'fffi'), 21: ('halt', ''),
+    22: ('label', 'i'), 23: ('topleft', ''), 24: ('haltinvisible', ''), 25: ('posmode', 'i'),
+    26: ('autorotate', 'i'), 27: ('scrollx', 'f'), 28: ('scrolly', 'f'), 29: ('visible', 'i'),
+    30: ('scaleinterp', 'ffi'), 31: ('nozwrite', 'i'),
+}
+
+
+def instructions(anm, offset):
+    """Yield (offset from the script's start, time, opcode, args) until the script's end:
+    the first delete or static, or a jump with nothing after it."""
+    d, o = anm.data, offset
+    while True:
+        t, op, n = struct.unpack_from('<hBB', d, o)
+        fmt = OPS.get(op, ('?', ''))[1]
+        raw = d[o + 4:o + 4 + n]
+        args = struct.unpack_from('<' + fmt, raw) if len(raw) >= struct.calcsize('<' + fmt) else (raw,)
+        yield o - offset, t, op, args
+        o += 4 + n
+        if op in (0, 15):
+            return
+        if o >= len(d):
+            return

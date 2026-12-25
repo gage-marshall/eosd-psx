@@ -10,6 +10,7 @@ The output is derived from game data: gen/ is ignored by git. Never commit it.
 
 Sprite sheets
 -------------
+- Scripts are compiled to fixed point (see the .spt layout), since the PSX has no FPU.
 - Sprites that overlap form a group; each group is cut out and halved on its own (2x2 box, premultiplied
   alpha), so neighbours don't bleed into each other, then the groups are shelf-packed with a 1-texel gap.
 - Alpha falls into four levels per texel: none (< 1/16), faint (< 1/4), half (< 3/4) and opaque.
@@ -28,7 +29,7 @@ Sprite sheets
 .spt layout (little-endian)
 ---------------------------
     0  'SPT1'
-    4  u16 version (1), u16 flags (1 render target, 2 16bpp, 4 used additively by a script)
+    4  u16 version (2), u16 flags (1 render target, 2 16bpp, 4 used additively by a script)
     8  u16 sprites, u16 scripts
    12  u16 texture width, height (texels; for a render target, the halved size)
    16  u16 CLUTs (0, or 3 per palette: palette p's variant v is CLUT 3p + v), u16 0
@@ -37,13 +38,15 @@ Sprite sheets
    44  u32 0
    48  sprites, 16 bytes each: u16 id, u16 x, y, w, h (PC pixels), u8 u, v, w, h (texels), u16 palette
        CLUTs: 256 u16 each.  Texels: width x height, u8 (8bpp) or u16 (16bpp), rows top to bottom.
-       Script table: u32 id, u32 offset into the blob; then the blob: the ANM's instructions as they are
-       (phase 2 will turn them into the runtime's form).
+       Script table: u32 id, u32 offset into the blob; then the blob: the ANM's instructions with the same
+       layout (s16 time, u8 opcode, u8 argument bytes, arguments) but every float in fixed point: rotation
+       and rotation speed as binary angles (2^32 a turn), the rest 16.16.
 
 .bd layout: 'BKD1', u16 width, height, then u16 texels (15-bit, rows top to bottom).
 """
 import argparse
 import glob
+import math
 import os
 import struct
 import sys
@@ -72,23 +75,55 @@ STAMPS = {'etama3': {(0, 0): 'P', (32, 0): 'P+', (48, 0): 'B', (64, 0): 'F', (80
 
 # ---- scripts ---------------------------------------------------------------------------------------
 
+ANGLE_OPS = (9, 10)                         # rotation, rotation speed: radians -> binary angle
+
+
+def to_fixed(v, angle):
+    """A script float as the runtime takes it: a binary angle (2^32 a turn, wrapping) or 16.16."""
+    if angle:
+        x = int(round(v / (2 * math.pi) * 2 ** 32)) % 2 ** 32
+        return x - 2 ** 32 if x >= 2 ** 31 else x
+    x = int(round(v * 65536))
+    if not -2 ** 31 <= x < 2 ** 31:
+        raise ValueError(f'{v} is out of 16.16 range')
+    return x
+
+
 def script_blob(a):
-    """The scripts' instructions as one blob, offsets rebased to it, and whether any sets additive mode."""
+    """The scripts' instructions as one blob, with offsets rebased to it, compiled: every float argument
+    becomes fixed point (to_fixed), in place, so the layout and the jump offsets stay as they were. Each
+    script runs from its start to its first delete or static (or the next script); bytes after that are
+    unreachable and dropped. Also says whether any script sets additive mode."""
     if not a.scripts:
         return [], b'', False
     base = min(off for _, off in a.scripts)
-    starts = sorted(off for _, off in a.scripts) + [len(a.data)]
+    starts = sorted(set(off for _, off in a.scripts))
+    ends = starts[1:] + [len(a.data)]
+    blob = bytearray(a.data[base:])
     additive = False
-    for i, start in enumerate(starts[:-1]):
+    last = 0
+    for start, end in zip(starts, ends):
         p = start
-        while p + 4 <= starts[i + 1]:
+        while p + 4 <= end:
             t, op, n = struct.unpack_from('<hBB', a.data, p)
+            if op not in anmlib.OPS:
+                raise ValueError(f'{a.path}: unknown opcode {op} at {p:#x}')
+            fmt = anmlib.OPS[op][1]
+            if struct.calcsize('<' + fmt) > n:
+                raise ValueError(f'{a.path}: opcode {op} at {p:#x} has {n} argument bytes')
+            q = p + 4
+            for c in fmt:
+                if c == 'f':
+                    v, = struct.unpack_from('<f', a.data, q)
+                    struct.pack_into('<i', blob, q - base, to_fixed(v, op in ANGLE_OPS))
+                q += 4
             if op == 13:
                 additive = True
             p += 4 + n
-            if op in (0, 15, 21, 24) and p >= starts[i + 1]:
+            last = max(last, p)
+            if op in (0, 15):
                 break
-    return [(sid, off - base) for sid, off in a.scripts], a.data[base:], additive
+    return [(sid, off - base) for sid, off in a.scripts], bytes(blob[:last - base]), additive
 
 
 # ---- pixels ----------------------------------------------------------------------------------------
@@ -401,7 +436,7 @@ def pack_spt(name, a, flags, spr, tw, th, clut, tex, table, blob):
     o_scr = o_tex + (tex.nbytes if tex is not None else 0)
     o_scr = (o_scr + 3) & ~3
     out = bytearray(b'SPT1')
-    out += struct.pack('<HHHHHHHHHH', 1, flags, len(spr), len(table), tw, th,
+    out += struct.pack('<HHHHHHHHHH', 2, flags, len(spr), len(table), tw, th,
                        len(clut) if clut is not None else 0, 0, a.width, a.height)
     out += struct.pack('<IIIIII', o_spr, o_clut, o_tex, o_scr, len(blob), 0)
     assert len(out) == hdr

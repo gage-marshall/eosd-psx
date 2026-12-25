@@ -1,18 +1,33 @@
 /*
- * EoSD for the PlayStation: entry point. For now, proof that the build and the board work.
+ * EoSD for the PlayStation: the main loop. For now the title screen and main menu (phase 2).
  */
-#include "psx.h"
+#include "types.h"
+#include "anm.h"
+#include "input.h"
+#include "title.h"
 
 int main(void)
 {
+    u32 worst_cpu = 0, worst_gpu = 0;
+
     gpu_init();
-    pad_init();
+    input_init();
+    anm_init();
     printf("eosd: up\n");
     for (;;) {
-        pad_poll();
+        if (input_poll())
+            break;
+        title_update();
         frame_begin(RGB(0, 0, 0));
-        text(40, 100, "EOSD PSX", 2, RGB(255, 80, 80), RGB(140, 0, 30), BLEND_NONE);
-        text(40, 130, "NOTHING HERE YET", 1, RGB(200, 200, 220), RGB(120, 120, 150), BLEND_NONE);
+        anm_frame_begin();
+        title_draw();
         frame_end();
+        if (frame_cpu_lines > worst_cpu)
+            worst_cpu = frame_cpu_lines;
+        if (frame_gpu_lines > worst_gpu)
+            worst_gpu = frame_gpu_lines;
     }
+    printf("eosd: stopped at frame %d; worst frame: cpu %d lines, gpu %d lines (263 a frame)\n",
+           (int)input_frame, (int)worst_cpu, (int)worst_gpu);
+    return 0;
 }

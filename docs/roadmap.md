@@ -95,11 +95,19 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
 - Not yet: 4bpp (VRAM is ample at 240p, so it waits for a need), 16bpp is written but no sheet uses it.
 
 ### 2. Sprites on screen
-- Port `AnmManager`/`AnmVm` to C: the ANM interpreter in fixed point, with positions in a 16.16 format
-  and angles in the GTE's 4096ths.
-- A sprite renderer: rotation and scale (on the CPU or with the GTE), colour, and blend mode per primitive,
-  in an ordering table.
-- First target: the title screen's sprites and the HUD frame, compared against the preview.
+- `src/anm.c` (done for 2D): `AnmManager`/`AnmVm` in fixed point. The converter compiles each script's
+  floats ahead of time (positions and scales 16.16, angles as binary angles, 2^32 a turn), so the
+  interpreter is a straight port of `RunAnm`. Positions stay in PC pixels and are halved when drawn.
+  Sprites at scale 1 draw as rectangles; scaled, flipped or rotated ones as quads.
+- Colour: modulation by vertex colour; the colour op add (menu highlights) by tinted copies of the CLUT,
+  made on first use. Alpha: additive sprites exact; normal sprites opaque, 50% or hidden (64/192
+  thresholds), which is exact for the menu's 50% items but steps through fades. Screen fades darken the
+  backdrop instead of drawing a black rectangle over it, which is the same and costs nothing.
+- `src/title.c` (done): the title screen and main menu from `MainMenu`, with the cursor, highlight, fades
+  and exit animations, on the console at 16-33 lines of CPU and 130-139 of GPU a frame. Choosing an item
+  plays the exit and returns to the title until the next screens are ported.
+- `tools/padscript.py` scripts the pad from the host and can end a run at a given frame, for screenshots.
+- Not yet: 3D sprites (the stage backgrounds' `Draw3D`), texture scroll, text drawn into textures.
 
 ### 3. Playable stage 1 (no background, no sound)
 - Port `Player`, `BulletManager` (bullets, lasers), `EclManager` and `EnemyEclInstr`, `EnemyManager`,

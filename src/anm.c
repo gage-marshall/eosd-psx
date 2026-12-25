@@ -1,0 +1,761 @@
+/*
+ * Sprite animation: loading sheets into VRAM, running their scripts (the decomp's AnmManager::RunAnm,
+ * in fixed point) and drawing sprites at half scale.
+ *
+ * VRAM: the SDK's framebuffers take x 0-319, y 0-479, and its font x 640. The backdrop (16bpp, 320x240)
+ * goes at (320, 0). Sheets (8bpp, up to 256x256 texels) go in the texture pages at x 768 and 896,
+ * y 0 and 256, each page split in a left and a right half (u 0-127, 128-255) filled top down. CLUTs take
+ * rows 480-511 in two columns (x 0 and 256): sheets from the first row on, tinted copies (colour op
+ * add) from the last row back.
+ *
+ * Alpha: a sprite drawn normally is opaque at alpha 192 and up, at 50% (its fade CLUT) from 64, and not
+ * drawn below that; additive sprites scale their vertex colour by alpha, which is exact.
+ */
+#include "anm.h"
+#include "rng.h"
+
+#define BD_X        320
+#define BD_PAGE0    ((BD_X / 64) | 2 << 7)              /* 16bpp, x 320-575 */
+#define BD_PAGE1    (((BD_X + 256) / 64) | 2 << 7)      /* x 576-831 */
+
+#define CLUT_ROWS   64
+#define TINT_ROWS   16
+
+#define LOADBUF     (160 * 1024)
+#define ARENA       (192 * 1024)
+
+struct AnmSheet {
+    int nspr, nclut;
+    AnmSprite *spr;
+    u16 *cluts;             /* every CLUT, in RAM too: tinted copies are made from them */
+    int clut_row;           /* its first CLUT row */
+};
+
+AnmSprite *anm_sprites[ANM_SPRITES];
+u8 *anm_scripts[ANM_SCRIPTS];
+static s16 script_offset[ANM_SCRIPTS];
+
+static u32 loadbuf[LOADBUF / 4];
+static u32 arena[ARENA / 4];
+static u32 arena_used;
+
+static struct { s16 x, y; } pages[4] = {
+    { 768, 0 }, { 896, 0 }, { 768, 256 }, { 896, 256 }
+};
+static u16 page_fill[4][2];
+static int clut_used;
+
+static struct { u16 src; u16 clut; u32 rgb; } tints[TINT_ROWS];
+static int tint_count, tint_next;
+
+static u32 cur_page;
+
+#define U16AT(p, o) (*(u16 *)((u8 *)(p) + (o)))
+#define U32AT(p, o) (*(u32 *)((u8 *)(p) + (o)))
+
+static void *alloc(u32 n)
+{
+    void *p;
+
+    n = (n + 3) & ~3;
+    if (arena_used + n > ARENA)
+        return 0;
+    p = (u8 *)arena + arena_used;
+    arena_used += n;
+    return p;
+}
+
+static void copy(void *dst, void *src, u32 n)
+{
+    u8 *d = dst, *s = src;
+
+    while (n--)
+        *d++ = *s++;
+}
+
+static void path(char *out, char *dir, char *name, char *ext)
+{
+    while (*dir)
+        *out++ = *dir++;
+    while (*name)
+        *out++ = *name++;
+    while (*ext)
+        *out++ = *ext++;
+    *out = 0;
+}
+
+static int clut_x(int row) { return row / 32 * 256; }
+static int clut_y(int row) { return 480 + row % 32; }
+static u16 clut_field(int row) { return (u16)(clut_x(row) / 16 | clut_y(row) << 6); }
+
+void anm_init(void)
+{
+    anm_unload_all();
+}
+
+void anm_unload_all(void)
+{
+    int i;
+
+    for (i = 0; i < ANM_SPRITES; i++)
+        anm_sprites[i] = 0;
+    for (i = 0; i < ANM_SCRIPTS; i++) {
+        anm_scripts[i] = 0;
+        script_offset[i] = 0;
+    }
+    for (i = 0; i < 4; i++)
+        page_fill[i][0] = page_fill[i][1] = 0;
+    arena_used = 0;
+    clut_used = 0;
+    tint_count = tint_next = 0;
+}
+
+/* A place for a texture of w x h texels: its page, and the u and v it starts at there. */
+static int place(int w, int h, int *page, int *u0, int *v0)
+{
+    int i, half, y;
+
+    for (i = 0; i < 4; i++) {
+        if (w <= 128) {
+            for (half = 0; half < 2; half++)
+                if (page_fill[i][half] + h <= 256) {
+                    *page = i;
+                    *u0 = half * 128;
+                    *v0 = page_fill[i][half];
+                    page_fill[i][half] += h;
+                    return 0;
+                }
+        } else {
+            y = page_fill[i][0] > page_fill[i][1] ? page_fill[i][0] : page_fill[i][1];
+            if (y + h <= 256) {
+                *page = i;
+                *u0 = 0;
+                *v0 = y;
+                page_fill[i][0] = page_fill[i][1] = y + h;
+                return 0;
+            }
+        }
+    }
+    return -1;
+}
+
+int anm_load(char *name, int id_offset)
+{
+    char file[48];
+    int n, i, nspr, nscr, tw, th, nclut, page, u0, v0, row, id;
+    u32 o_spr, o_clut, o_tex, o_scr, blen;
+    AnmSheet *sh;
+    u8 *rec, *blob;
+    u16 tpage;
+
+    path(file, "anm/", name, ".spt");
+    n = host_load(file, loadbuf, LOADBUF);
+    if (n < 48 || loadbuf[0] != 0x31545053 || U16AT(loadbuf, 4) != 2) {   /* 'SPT1', version 2 */
+        printf("anm: can't load %s (%d)\n", file, n);
+        return -1;
+    }
+    if (U16AT(loadbuf, 6) & 3) {
+        printf("anm: %s is not an 8bpp sheet\n", file);
+        return -1;
+    }
+    nspr = U16AT(loadbuf, 8);
+    nscr = U16AT(loadbuf, 10);
+    tw = U16AT(loadbuf, 12);
+    th = U16AT(loadbuf, 14);
+    nclut = U16AT(loadbuf, 16);
+    o_spr = U32AT(loadbuf, 24);
+    o_clut = U32AT(loadbuf, 28);
+    o_tex = U32AT(loadbuf, 32);
+    o_scr = U32AT(loadbuf, 36);
+    blen = U32AT(loadbuf, 40);
+
+    if (place(tw, th, &page, &u0, &v0)) {
+        printf("anm: no room in VRAM for %s (%dx%d)\n", file, tw, th);
+        return -1;
+    }
+    if (clut_x(clut_used) != clut_x(clut_used + nclut - 1))    /* a sheet's CLUTs stay in one column */
+        clut_used = (clut_used / 32 + 1) * 32;
+    if (clut_used + nclut > CLUT_ROWS - TINT_ROWS) {
+        printf("anm: no room for %s's CLUTs\n", file);
+        return -1;
+    }
+    row = clut_used;
+    clut_used += nclut;
+
+    sh = alloc(sizeof *sh);
+    sh->spr = alloc(nspr * sizeof(AnmSprite));
+    sh->cluts = alloc(nclut * 512);
+    blob = alloc(nscr * 8 + blen);
+    if (!blob) {
+        printf("anm: out of memory loading %s\n", file);
+        return -1;
+    }
+    sh->nspr = nspr;
+    sh->nclut = nclut;
+    sh->clut_row = row;
+
+    upload(pages[page].x + u0 / 2, pages[page].y + v0, tw / 2, th, (u32 *)((u8 *)loadbuf + o_tex));
+    for (i = 0; i < nclut; i++)
+        upload(clut_x(row + i), clut_y(row + i), 256, 1, (u32 *)((u8 *)loadbuf + o_clut + 512 * i));
+    copy(sh->cluts, (u8 *)loadbuf + o_clut, nclut * 512);
+    copy(blob, (u8 *)loadbuf + o_scr, nscr * 8 + blen);
+
+    tpage = (u16)(pages[page].x / 64 | pages[page].y / 256 << 4 | 1 << 7);
+    for (i = 0; i < nspr; i++) {
+        AnmSprite *s = &sh->spr[i];
+
+        rec = (u8 *)loadbuf + o_spr + 16 * i;
+        s->sheet = sh;
+        s->pw = U16AT(rec, 6);
+        s->ph = U16AT(rec, 8);
+        s->u = (u8)(rec[10] + u0);
+        s->v = (u8)(rec[11] + v0);
+        s->w = rec[12];
+        s->h = rec[13];
+        s->pal = U16AT(rec, 14);
+        s->clut = clut_field(row + 3 * s->pal);
+        s->tpage = tpage;
+        id = U16AT(rec, 0) + id_offset;
+        if (id < ANM_SPRITES)
+            anm_sprites[id] = s;
+    }
+    for (i = 0; i < nscr; i++) {
+        id = U32AT(blob, 8 * i) + id_offset;
+        if (id < ANM_SCRIPTS) {
+            anm_scripts[id] = blob + nscr * 8 + U32AT(blob, 8 * i + 4);
+            script_offset[id] = (s16)id_offset;
+        }
+    }
+    return 0;
+}
+
+int anm_load_backdrop(char *name)
+{
+    char file[48];
+    int n;
+
+    path(file, "bd/", name, ".bd");
+    n = host_load(file, loadbuf, LOADBUF);
+    if (n < 8 || loadbuf[0] != 0x31444B42 || U16AT(loadbuf, 4) != 320 || U16AT(loadbuf, 6) != 240) {
+        printf("anm: can't load %s (%d)\n", file, n);       /* 'BKD1', 320x240 */
+        return -1;
+    }
+    upload(BD_X, 0, 320, 240, loadbuf + 2);
+    return 0;
+}
+
+/* ---- scripts --------------------------------------------------------------------------------------- */
+
+#define INS_TIME(p)     (*(s16 *)(p))
+#define INS_OP(p)       ((p)[2])
+#define INS_NEXT(p)     ((p) + 4 + (p)[3])
+#define ARG(i)          (((s32 *)(ins + 4))[i])
+
+int anm_set_sprite(AnmVm *vm, int id)
+{
+    if (id < 0 || id >= ANM_SPRITES || !anm_sprites[id])
+        return -1;
+    vm->sprite_id = (s16)id;
+    vm->sprite = anm_sprites[id];
+    return 0;
+}
+
+static void vm_initialize(AnmVm *vm)
+{
+    int i;
+
+    vm->uvx = vm->uvy = 0;
+    vm->sfx = vm->sfy = 0;
+    for (i = 0; i < 3; i++)
+        vm->rot[i] = vm->rotvel[i] = 0;
+    vm->sx = vm->sy = FX(1);
+    vm->dscale = 0;
+    vm->dcolor = 0;
+    vm->color = 0xFFFFFFFF;
+    vm->flags = VM_VISIBLE | VM_VISIBLE_OVR;
+    vm->autorotate = 0;
+    vm->interrupt = 0;
+    vm->dpos = 0;
+    vm->time = 0;
+}
+
+void anm_execute(AnmVm *vm, u8 *script)
+{
+    vm_initialize(vm);
+    vm->script = vm->ip = script;
+    vm->time = 0;
+    vm->flags &= ~VM_VISIBLE;
+    if (script)
+        anm_run(vm);
+}
+
+void anm_set_script(AnmVm *vm, int id)
+{
+    int i;
+
+    vm->script_id = (s16)id;
+    for (i = 0; i < 3; i++)
+        vm->pos[i] = vm->offset[i] = 0;
+    anm_execute(vm, anm_scripts[id]);
+}
+
+/* a * f / 65536 for f in 0..65536, without overflow */
+static s32 mulfrac(s32 a, s32 f)
+{
+    s32 hi = a >> 16;
+    u32 lo = (u32)a & 0xFFFF;
+
+    return hi * f + (s32)((lo * (u32)f) >> 16);
+}
+
+int anm_run(AnmVm *vm)
+{
+    u8 *ins, *next;
+    s32 *dst, f, g;
+    int i, c0, c1, c;
+    u32 col;
+
+    if (!vm->ip)
+        return 0;
+    if (vm->interrupt)
+        goto run_interrupt;
+
+    while (ins = vm->ip, INS_TIME(ins) <= vm->time) {
+        switch (INS_OP(ins)) {
+        case 0:                                     /* delete */
+            vm->flags &= ~VM_VISIBLE;
+            /* fall through */
+        case 15:                                    /* static */
+            vm->ip = 0;
+            return 0;
+        case 1:                                     /* sprite */
+            vm->flags |= VM_VISIBLE;
+            anm_set_sprite(vm, ARG(0) + script_offset[vm->script_id]);
+            vm->last_sprite_time = vm->time;
+            break;
+        case 16:                                    /* random sprite */
+            vm->flags |= VM_VISIBLE;
+            anm_set_sprite(vm, ARG(0) + rng_u16_range((u32)ARG(1)) + script_offset[vm->script_id]);
+            vm->last_sprite_time = vm->time;
+            break;
+        case 2:                                     /* scale */
+            vm->sx = ARG(0);
+            vm->sy = ARG(1);
+            break;
+        case 3:                                     /* alpha */
+            vm->color = (vm->color & 0x00FFFFFF) | (u32)(ARG(0) & 0xFF) << 24;
+            break;
+        case 4:                                     /* colour */
+            vm->color = (vm->color & 0xFF000000) | ((u32)ARG(0) & 0x00FFFFFF);
+            break;
+        case 5:                                     /* jump */
+            vm->ip = vm->script + ARG(0);
+            vm->time = INS_TIME(vm->ip);
+            continue;
+        case 7:                                     /* flip x */
+            vm->flags ^= VM_FLIP_X;
+            vm->sx = -vm->sx;
+            break;
+        case 25:                                    /* position mode */
+            vm->flags = (u16)((vm->flags & ~VM_POS_OFFSET) | (ARG(0) & 1 ? VM_POS_OFFSET : 0));
+            break;
+        case 8:                                     /* flip y */
+            vm->flags ^= VM_FLIP_Y;
+            vm->sy = -vm->sy;
+            break;
+        case 9:                                     /* rotation */
+            vm->rot[0] = ARG(0);
+            vm->rot[1] = ARG(1);
+            vm->rot[2] = ARG(2);
+            break;
+        case 10:                                    /* rotation speed */
+            vm->rotvel[0] = ARG(0);
+            vm->rotvel[1] = ARG(1);
+            vm->rotvel[2] = ARG(2);
+            break;
+        case 11:                                    /* scale speed */
+            vm->sfx = ARG(0);
+            vm->sfy = ARG(1);
+            vm->dscale = 0;
+            break;
+        case 30:                                    /* scale, interpolated */
+            vm->sfx = ARG(0);
+            vm->sfy = ARG(1);
+            vm->dscale = *(u16 *)(ins + 12);
+            vm->tscale = 0;
+            vm->six = vm->sx;
+            vm->siy = vm->sy;
+            break;
+        case 12:                                    /* alpha, interpolated */
+            vm->color0 = vm->color;
+            vm->color1 = (vm->color & 0x00FFFFFF) | (u32)(ARG(0) & 0xFF) << 24;
+            vm->dcolor = (s16)ARG(1);
+            vm->tcolor = 0;
+            break;
+        case 13:
+            vm->flags |= VM_ADDITIVE;
+            break;
+        case 14:
+            vm->flags &= ~VM_ADDITIVE;
+            break;
+        case 17:                                    /* move */
+            dst = vm->flags & VM_POS_OFFSET ? vm->offset : vm->pos;
+            dst[0] = ARG(0);
+            dst[1] = ARG(1);
+            dst[2] = ARG(2);
+            break;
+        case 20:                                    /* move, decelerating fast */
+            vm->flags = (u16)((vm->flags & ~VM_INTERP_MASK) | 2 << VM_INTERP_SHIFT);
+            goto move_interp;
+        case 19:                                    /* move, decelerating */
+            vm->flags = (u16)((vm->flags & ~VM_INTERP_MASK) | 1 << VM_INTERP_SHIFT);
+            goto move_interp;
+        case 18:                                    /* move, linear */
+            vm->flags &= ~VM_INTERP_MASK;
+        move_interp:
+            dst = vm->flags & VM_POS_OFFSET ? vm->offset : vm->pos;
+            for (i = 0; i < 3; i++) {
+                vm->p0[i] = dst[i];
+                vm->p1[i] = ARG(i);
+            }
+            vm->dpos = (s16)ARG(3);
+            vm->tpos = 0;
+            break;
+        case 24:                                    /* halt, invisible */
+            vm->flags &= ~VM_VISIBLE;
+            /* fall through */
+        case 21:                                    /* halt: wait for an interrupt */
+            if (!vm->interrupt) {
+                vm->flags |= VM_STOPPED;
+                vm->time--;                         /* time doesn't advance while halted */
+                goto done;
+            }
+        run_interrupt:
+            next = 0;
+            ins = vm->script;
+            while ((INS_OP(ins) != 22 || vm->interrupt != ARG(0)) && INS_OP(ins) != 0 && INS_OP(ins) != 15) {
+                if (INS_OP(ins) == 22 && ARG(0) == -1)
+                    next = ins;
+                ins = INS_NEXT(ins);
+            }
+            vm->interrupt = 0;
+            vm->flags &= ~VM_STOPPED;
+            if (INS_OP(ins) != 22) {
+                if (!next) {
+                    vm->time--;
+                    goto done;
+                }
+                ins = next;
+            }
+            ins = INS_NEXT(ins);
+            vm->ip = ins;
+            vm->time = INS_TIME(ins);
+            vm->flags |= VM_VISIBLE;
+            continue;
+        case 29:                                    /* visible */
+            vm->flags = (u16)((vm->flags & ~VM_VISIBLE) | (ARG(0) & 1));
+            break;
+        case 23:                                    /* anchor top left */
+            vm->flags |= VM_ANCHOR_LEFT | VM_ANCHOR_TOP;
+            break;
+        case 26:
+            vm->autorotate = (s16)ARG(0);
+            break;
+        case 27:                                    /* scroll x */
+            vm->uvx += ARG(0);
+            if (vm->uvx >= FX(1))
+                vm->uvx -= FX(1);
+            else if (vm->uvx < 0)
+                vm->uvx += FX(1);
+            break;
+        case 28:                                    /* scroll y */
+            vm->uvy += ARG(0);
+            if (vm->uvy >= FX(1))
+                vm->uvy -= FX(1);
+            else if (vm->uvy < 0)
+                vm->uvy += FX(1);
+            break;
+        case 31:
+            vm->flags = (u16)((vm->flags & ~VM_NO_ZWRITE) | (ARG(0) & 1 ? VM_NO_ZWRITE : 0));
+            break;
+        default:                                    /* nop, interrupt label */
+            break;
+        }
+        vm->ip = INS_NEXT(ins);
+    }
+
+done:
+    vm->rot[0] += vm->rotvel[0];                    /* binary angles wrap by themselves */
+    vm->rot[1] += vm->rotvel[1];
+    vm->rot[2] += vm->rotvel[2];
+
+    if (vm->dscale > 0) {
+        vm->tscale++;
+        if (vm->tscale >= vm->dscale) {
+            vm->sy = vm->sfy;
+            vm->sx = vm->sfx;
+            vm->dscale = 0;
+            vm->sfx = vm->sfy = 0;
+        } else {
+            f = (vm->tscale << 16) / vm->dscale;
+            vm->sx = vm->six + mulfrac(vm->sfx - vm->six, f);
+            vm->sy = vm->siy + mulfrac(vm->sfy - vm->siy, f);
+        }
+        if (vm->flags & VM_FLIP_X)
+            vm->sx = -vm->sx;
+        if (vm->flags & VM_FLIP_Y)
+            vm->sy = -vm->sy;
+    } else {
+        vm->sy += vm->sfy;
+        vm->sx += vm->sfx;
+    }
+
+    if (vm->dcolor > 0) {
+        vm->tcolor++;
+        f = vm->tcolor >= vm->dcolor ? 65536 : (vm->tcolor << 16) / vm->dcolor;
+        col = 0;
+        for (i = 0; i < 32; i += 8) {
+            c0 = (int)(vm->color0 >> i & 0xFF);
+            c1 = (int)(vm->color1 >> i & 0xFF);
+            c = c0 + (((c1 - c0) * f) >> 16);
+            if (c < 0)
+                c = 0;
+            if (c > 255)
+                c = 255;
+            col |= (u32)c << i;
+        }
+        vm->color = col;
+        if (vm->tcolor >= vm->dcolor)
+            vm->dcolor = 0;
+    }
+
+    if (vm->dpos) {
+        f = vm->tpos >= vm->dpos ? 65536 : (vm->tpos << 16) / vm->dpos;
+        switch ((vm->flags & VM_INTERP_MASK) >> VM_INTERP_SHIFT) {
+        case 1:                                     /* 1 - (1 - t)^2, in 14 bits */
+            g = (65536 - f) >> 2;
+            g = (g * g) >> 14;
+            f = 65536 - (g << 2);
+            break;
+        case 2:                                     /* 1 - (1 - t)^4 */
+            g = (65536 - f) >> 2;
+            g = (g * g) >> 14;
+            g = (g * g) >> 14;
+            f = 65536 - (g << 2);
+            break;
+        }
+        dst = vm->flags & VM_POS_OFFSET ? vm->offset : vm->pos;
+        for (i = 0; i < 3; i++)
+            dst[i] = vm->p0[i] + mulfrac(vm->p1[i] - vm->p0[i], f);
+        if (vm->tpos >= vm->dpos)
+            vm->dpos = 0;
+        vm->tpos++;
+    }
+    vm->time++;
+    return 1;
+}
+
+/* ---- drawing --------------------------------------------------------------------------------------- */
+
+#define XY(x, y)    ((u32)(y) << 16 | ((u32)(x) & 0xFFFF))
+
+void anm_frame_begin(void)
+{
+    cur_page = 0xFFFFFFFF;
+}
+
+static void set_page(u32 bits)
+{
+    u32 *p;
+
+    if (bits != cur_page) {
+        p = prim(1);
+        p[0] = 0xE1000000 | bits | 1 << 10;         /* no dither; drawing to the display area allowed */
+        cur_page = bits;
+    }
+}
+
+/* A CLUT row like src (sheet palette p, variant v) with rgb added to every colour: the PC's colour op
+   add. Made on first use and kept, a few at a time. */
+static u16 tint(AnmSprite *s, int variant, u32 rgb)
+{
+    static u16 row[256];
+    AnmSheet *sh = s->sheet;
+    u16 src = (u16)(s->clut + 64 * variant), *in;
+    int i, r, g, b, t;
+    u32 e;
+
+    for (i = 0; i < tint_count; i++)
+        if (tints[i].src == src && tints[i].rgb == rgb)
+            return tints[i].clut;
+    in = sh->cluts + 256 * (3 * s->pal + variant);
+    r = (int)(rgb >> 19 & 31);
+    g = (int)(rgb >> 11 & 31);
+    b = (int)(rgb >> 3 & 31);
+    for (i = 0; i < 256; i++) {
+        e = in[i];
+        if (e) {
+            int er = (int)(e & 31) + r, eg = (int)(e >> 5 & 31) + g, eb = (int)(e >> 10 & 31) + b;
+            e = (e & 0x8000) | (u32)(er > 31 ? 31 : er) | (u32)(eg > 31 ? 31 : eg) << 5 |
+                (u32)(eb > 31 ? 31 : eb) << 10;
+        }
+        row[i] = (u16)e;
+    }
+    t = tint_next;
+    tint_next = (tint_next + 1) % TINT_ROWS;
+    if (tint_count < TINT_ROWS)
+        tint_count++;
+    upload(clut_x(CLUT_ROWS - 1 - t), clut_y(CLUT_ROWS - 1 - t), 256, 1, (u32 *)row);
+    tints[t].src = src;
+    tints[t].rgb = rgb;
+    tints[t].clut = clut_field(CLUT_ROWS - 1 - t);
+    return tints[t].clut;
+}
+
+/* The CLUT, vertex colour (0xBBGGRR) and blend mode a VM draws with; 0 if it isn't drawn at all. */
+static int shade(AnmVm *vm, u16 *clut, u32 *vcol, u32 *abr)
+{
+    AnmSprite *s = vm->sprite;
+    u32 c = vm->color, a = c >> 24, r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+    int variant;
+
+    if (vm->flags & VM_ADDITIVE) {
+        variant = 1;
+        *abr = 1;
+    } else {
+        if (a < 64)
+            return 0;
+        variant = a >= 192 ? 0 : 2;
+        a = 255;
+        *abr = 0;
+    }
+    if (vm->flags & VM_COLOR_ADD) {
+        *clut = tint(s, variant, c & 0xFFFFFF);
+        r = g = b = 255;
+    } else
+        *clut = (u16)(s->clut + 64 * variant);
+    r = (r * a * 257) >> 17;                        /* x / 255 * 128: 255 is the GPU's neutral 128 */
+    g = (g * a * 257) >> 17;
+    b = (b * a * 257) >> 17;
+    *vcol = b << 16 | g << 8 | r;
+    return 1;
+}
+
+static void rect_prim(int x, int y, AnmSprite *s, u16 clut, u32 vcol, u32 abr)
+{
+    u32 *p;
+
+    set_page(s->tpage | abr << 5);
+    p = prim(4);
+    p[0] = 0x66000000 | vcol;                       /* textured rectangle, semi-transparent, modulated */
+    p[1] = XY(x, y);
+    p[2] = (u32)clut << 16 | s->v << 8 | s->u;
+    p[3] = (u32)s->h << 16 | s->w;
+}
+
+/* corners: top left, top right, bottom left, bottom right */
+static void quad_prim(int *xy, AnmSprite *s, u16 clut, u32 vcol, u32 abr)
+{
+    u32 *p, page = s->tpage | abr << 5;
+    int u0 = s->u, v0 = s->v, u1 = s->u + s->w, v1 = s->v + s->h;
+
+    if (u1 > 255)
+        u1 = 255;
+    if (v1 > 255)
+        v1 = 255;
+    p = prim(9);
+    p[0] = 0x2E000000 | vcol;                       /* textured quad, semi-transparent, modulated */
+    p[1] = XY(xy[0], xy[1]);
+    p[2] = (u32)clut << 16 | v0 << 8 | u0;
+    p[3] = XY(xy[2], xy[3]);
+    p[4] = page << 16 | v0 << 8 | u1;
+    p[5] = XY(xy[4], xy[5]);
+    p[6] = v1 << 8 | u0;
+    p[7] = XY(xy[6], xy[7]);
+    p[8] = v1 << 8 | u1;
+    cur_page = page;
+}
+
+#define RND(v)  (((v) + 0x8000) >> 16)              /* 16.16 to the nearest whole */
+
+static int drawable(AnmVm *vm)
+{
+    return vm->sprite && (vm->flags & VM_VISIBLE) && (vm->flags & VM_VISIBLE_OVR) && vm->color != 0;
+}
+
+void anm_draw_backdrop(int bright)
+{
+    u32 m = ((u32)bright * 257) >> 9, *p;
+
+    set_page(BD_PAGE0);
+    p = prim(4);
+    p[0] = 0x64000000 | m << 16 | m << 8 | m;       /* textured rectangle, opaque, modulated */
+    p[1] = XY(0, 0);
+    p[2] = 0;
+    p[3] = 240 << 16 | 256;
+    set_page(BD_PAGE1);
+    p = prim(4);
+    p[0] = 0x64000000 | m << 16 | m << 8 | m;
+    p[1] = XY(256, 0);
+    p[2] = 0;
+    p[3] = 240 << 16 | 64;
+}
+
+int anm_draw_2d(AnmVm *vm)
+{
+    AnmSprite *s = vm->sprite;
+    s32 w2, h2, left, top;
+    int xy[8];
+    u16 clut;
+    u32 vcol, abr;
+
+    if (!drawable(vm) || !shade(vm, &clut, &vcol, &abr))
+        return -1;
+    w2 = s->pw * vm->sx;                            /* PC width, 16.16 */
+    h2 = s->ph * vm->sy;
+    left = vm->flags & VM_ANCHOR_LEFT ? vm->pos[0] : vm->pos[0] - (w2 >> 1);
+    top = vm->flags & VM_ANCHOR_TOP ? vm->pos[1] : vm->pos[1] - (h2 >> 1);
+    xy[0] = xy[4] = RND(left) >> 1;
+    xy[1] = xy[3] = RND(top) >> 1;
+    if (vm->sx == FX(1) && vm->sy == FX(1)) {
+        rect_prim(xy[0], xy[1], s, clut, vcol, abr);
+        return 0;
+    }
+    xy[2] = xy[6] = RND(left + w2) >> 1;
+    xy[5] = xy[7] = RND(top + h2) >> 1;
+    quad_prim(xy, s, clut, vcol, abr);
+    return 0;
+}
+
+int anm_draw_2d_rotated(AnmVm *vm)
+{
+    AnmSprite *s = vm->sprite;
+    s32 x, y, hw, hh, sn, cs, cx, cy;
+    int xy[8], i;
+    u16 clut;
+    u32 vcol, abr;
+
+    if (vm->rot[2] == 0)
+        return anm_draw_2d(vm);
+    if (!drawable(vm) || !shade(vm, &clut, &vcol, &abr))
+        return -1;
+    /* in 16ths of a PSX pixel: PC pixels times 8 */
+    x = RND(vm->pos[0]) * 8;
+    y = RND(vm->pos[1]) * 8;
+    hw = RND((s->pw * vm->sx) >> 1) * 8;
+    hh = RND((s->ph * vm->sy) >> 1) * 8;
+    if (vm->flags & VM_ANCHOR_LEFT)
+        x += hw;
+    if (vm->flags & VM_ANCHOR_TOP)
+        y += hh;
+    sn = isin14(vm->rot[2]);
+    cs = icos14(vm->rot[2]);
+    for (i = 0; i < 4; i++) {
+        cx = i & 1 ? hw : -hw;
+        cy = i & 2 ? hh : -hh;
+        xy[2 * i] = (int)((((cx * cs + cy * sn) >> 14) + x + 8) >> 4);
+        xy[2 * i + 1] = (int)((((cy * cs - cx * sn) >> 14) + y + 8) >> 4);
+    }
+    quad_prim(xy, s, clut, vcol, abr);
+    return 0;
+}
