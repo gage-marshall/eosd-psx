@@ -18,6 +18,13 @@
 #define BD_PAGE0    ((BD_X / 64) | 2 << 7)              /* 16bpp, x 320-575 */
 #define BD_PAGE1    (((BD_X + 256) / 64) | 2 << 7)      /* x 576-831 */
 
+/* the fade pattern: an 8x8 4bpp texture under the backdrop, and 16-entry CLUTs beside it, CLUT n
+   drawing the pattern's first n of 16 levels */
+#define DITHER_X    320
+#define DITHER_Y    240
+#define DITHER_PAGE ((DITHER_X / 64) | (DITHER_Y / 256) << 4)     /* 4bpp */
+#define DITHER_CLUT(n)  ((u16)((DITHER_X + 16 * (n)) / 16 | (DITHER_Y + 8) << 6))
+
 #define CLUT_ROWS   64
 #define TINT_ROWS   16
 
@@ -90,6 +97,24 @@ static u16 clut_field(int row) { return (u16)(clut_x(row) / 16 | clut_y(row) << 
 
 void anm_init(void)
 {
+    static u8 bayer[8][8] = {
+        { 0, 32, 8, 40, 2, 34, 10, 42 }, { 48, 16, 56, 24, 50, 18, 58, 26 },
+        { 12, 44, 4, 36, 14, 46, 6, 38 }, { 60, 28, 52, 20, 62, 30, 54, 22 },
+        { 3, 35, 11, 43, 1, 33, 9, 41 }, { 51, 19, 59, 27, 49, 17, 57, 25 },
+        { 15, 47, 7, 39, 13, 45, 5, 37 }, { 63, 31, 55, 23, 61, 29, 53, 21 }
+    };
+    static u16 tex[8][4];               /* 8x8 at 4bpp, padded to 16 texels a row for the upload */
+    static u16 cluts[256];
+    int x, y, n, i;
+
+    for (y = 0; y < 8; y++)
+        for (x = 0; x < 8; x++)
+            tex[y][x / 4] |= (u16)((bayer[y][x] / 4) << (x % 4 * 4));
+    upload(DITHER_X, DITHER_Y, 4, 8, (u32 *)tex);
+    for (n = 0; n < 16; n++)            /* CLUT n: levels below n marked (black, STP), the rest clear */
+        for (i = 0; i < 16; i++)
+            cluts[16 * n + i] = (u16)(i < n ? 0x8000 : 0);
+    upload(DITHER_X, DITHER_Y + 8, 256, 1, (u32 *)cluts);
     anm_unload_all();
 }
 
@@ -612,35 +637,6 @@ static u16 tint(AnmSprite *s, int variant, u32 rgb)
     return tints[t].clut;
 }
 
-/* The CLUT, vertex colour (0xBBGGRR) and blend mode a VM draws with; 0 if it isn't drawn at all. */
-static int shade(AnmVm *vm, u16 *clut, u32 *vcol, u32 *abr)
-{
-    AnmSprite *s = vm->sprite;
-    u32 c = vm->color, a = c >> 24, r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
-    int variant;
-
-    if (vm->flags & VM_ADDITIVE) {
-        variant = 1;
-        *abr = 1;
-    } else {
-        if (a < 64)
-            return 0;
-        variant = a >= 192 ? 0 : 2;
-        a = 255;
-        *abr = 0;
-    }
-    if (vm->flags & VM_COLOR_ADD) {
-        *clut = tint(s, variant, c & 0xFFFFFF);
-        r = g = b = 255;
-    } else
-        *clut = (u16)(s->clut + 64 * variant);
-    r = (r * a * 257) >> 17;                        /* x / 255 * 128: 255 is the GPU's neutral 128 */
-    g = (g * a * 257) >> 17;
-    b = (b * a * 257) >> 17;
-    *vcol = b << 16 | g << 8 | r;
-    return 1;
-}
-
 static void rect_prim(int x, int y, AnmSprite *s, u16 clut, u32 vcol, u32 abr)
 {
     u32 *p;
@@ -676,6 +672,124 @@ static void quad_prim(int *xy, AnmSprite *s, u16 clut, u32 vcol, u32 abr)
     cur_page = page;
 }
 
+static void mask_mode(u32 bits)                     /* GP0(E6): 1 sets the mask bit, 2 checks it */
+{
+    u32 *p = prim(1);
+
+    p[0] = 0xE6000000 | bits;
+}
+
+/* Mark n of every 16 pixels (an 8x8 ordered pattern, fixed to the screen) in a rectangle with the
+   mask bit, leaving their colour alone: black added, in a texture window that repeats the pattern. */
+static void dither_mask(int x0, int y0, int x1, int y1, int n)
+{
+    u32 *p;
+
+    mask_mode(1);
+    p = prim(1);
+    p[0] = 0xE2000000 | 31 | 31 << 5 | (DITHER_Y / 8) << 15;    /* window: 8x8 at the pattern */
+    set_page(DITHER_PAGE | 1 << 5);
+    p = prim(4);
+    p[0] = 0x67000000;                              /* textured rectangle, semi-transparent, raw */
+    p[1] = XY(x0, y0);
+    p[2] = (u32)DITHER_CLUT(n) << 16 | (y0 & 255) << 8 | (x0 & 255);
+    p[3] = (u32)(y1 - y0) << 16 | (u32)(x1 - x0);
+    p = prim(1);
+    p[0] = 0xE2000000;
+    mask_mode(2);
+}
+
+/* Draw a VM's sprite at the rectangle or quad worked out by the callers. Additive sprites scale their
+   colour by alpha, which is exact. A normal sprite is opaque from alpha 248 and hidden below 8; between
+   them it mixes, pixel by pixel in an ordered pattern, two of the three ways the GPU can draw it: not at
+   all, 50% (its fade CLUT) and opaque. Below 128, a share of the pixels gets the 50% sprite; from 128, a
+   share gets the opaque one and the rest the 50% one. The mixed result averages to the right alpha
+   (to 1/32), with no flicker. */
+static void emit(AnmVm *vm, int quad, int *xy)
+{
+    AnmSprite *s = vm->sprite;
+    u32 c = vm->color, a = c >> 24, r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255, vcol, abr;
+    u16 cl[3];
+    int add = vm->flags & VM_COLOR_ADD, n = 0, i, x0, y0, x1, y1, v;
+
+    if (vm->flags & VM_ADDITIVE) {
+        abr = 1;
+        cl[1] = add ? tint(s, 1, c & 0xFFFFFF) : (u16)(s->clut + 64);
+        if (add)
+            r = g = b = 255;
+        r = (r * a * 257) >> 17;                    /* x / 255 * 128: 255 is the GPU's neutral 128 */
+        g = (g * a * 257) >> 17;
+        b = (b * a * 257) >> 17;
+        vcol = b << 16 | g << 8 | r;
+        if (quad)
+            quad_prim(xy, s, cl[1], vcol, abr);
+        else
+            rect_prim(xy[0], xy[1], s, cl[1], vcol, abr);
+        return;
+    }
+    if (a < 8)
+        return;
+    if (add)
+        r = g = b = 255;
+    r = (r * 257) >> 9;
+    g = (g * 257) >> 9;
+    b = (b * 257) >> 9;
+    vcol = b << 16 | g << 8 | r;
+    abr = 0;
+    for (i = 0; i <= 2; i += 2)
+        cl[i] = add ? tint(s, i, c & 0xFFFFFF) : (u16)(s->clut + 64 * i);
+
+    if (a < 128)
+        n = 16 - (int)((a + 4) >> 3);               /* pixels of 16 left out */
+    else if (a < 248)
+        n = (int)(((255 - a) * 16 + 63) / 127);     /* pixels of 16 at 50%, the rest opaque */
+    if (n) {
+        if (quad) {
+            x0 = x1 = xy[0];
+            y0 = y1 = xy[1];
+            for (i = 2; i < 8; i += 2) {
+                v = xy[i];
+                if (v < x0) x0 = v;
+                if (v > x1) x1 = v;
+                v = xy[i + 1];
+                if (v < y0) y0 = v;
+                if (v > y1) y1 = v;
+            }
+        } else {
+            x0 = xy[0];
+            y0 = xy[1];
+            x1 = x0 + s->w;
+            y1 = y0 + s->h;
+        }
+        if (x1 - x0 > 1023 || y1 - y0 > 511)
+            n = 0;                                  /* too big for one rectangle: drawn unmixed */
+    }
+    if (a < 128 || n >= 16) {                       /* the 50% sprite, on the pixels left unmarked */
+        if (n && n < 16)
+            dither_mask(x0, y0, x1, y1, n);
+        if (quad)
+            quad_prim(xy, s, cl[2], vcol, abr);
+        else
+            rect_prim(xy[0], xy[1], s, cl[2], vcol, abr);
+    } else {                                        /* opaque where unmarked, then 50% over it all */
+        if (n)
+            dither_mask(x0, y0, x1, y1, n);
+        if (quad)
+            quad_prim(xy, s, cl[0], vcol, abr);
+        else
+            rect_prim(xy[0], xy[1], s, cl[0], vcol, abr);
+        if (n) {
+            mask_mode(0);
+            if (quad)
+                quad_prim(xy, s, cl[2], vcol, abr);
+            else
+                rect_prim(xy[0], xy[1], s, cl[2], vcol, abr);
+        }
+    }
+    if (n)
+        mask_mode(0);
+}
+
 #define RND(v)  (((v) + 0x8000) >> 16)              /* 16.16 to the nearest whole */
 
 static int drawable(AnmVm *vm)
@@ -706,10 +820,8 @@ int anm_draw_2d(AnmVm *vm)
     AnmSprite *s = vm->sprite;
     s32 w2, h2, left, top;
     int xy[8];
-    u16 clut;
-    u32 vcol, abr;
 
-    if (!drawable(vm) || !shade(vm, &clut, &vcol, &abr))
+    if (!drawable(vm))
         return -1;
     w2 = s->pw * vm->sx;                            /* PC width, 16.16 */
     h2 = s->ph * vm->sy;
@@ -718,12 +830,12 @@ int anm_draw_2d(AnmVm *vm)
     xy[0] = xy[4] = RND(left) >> 1;
     xy[1] = xy[3] = RND(top) >> 1;
     if (vm->sx == FX(1) && vm->sy == FX(1)) {
-        rect_prim(xy[0], xy[1], s, clut, vcol, abr);
+        emit(vm, 0, xy);
         return 0;
     }
     xy[2] = xy[6] = RND(left + w2) >> 1;
     xy[5] = xy[7] = RND(top + h2) >> 1;
-    quad_prim(xy, s, clut, vcol, abr);
+    emit(vm, 1, xy);
     return 0;
 }
 
@@ -732,12 +844,10 @@ int anm_draw_2d_rotated(AnmVm *vm)
     AnmSprite *s = vm->sprite;
     s32 x, y, hw, hh, sn, cs, cx, cy;
     int xy[8], i;
-    u16 clut;
-    u32 vcol, abr;
 
     if (vm->rot[2] == 0)
         return anm_draw_2d(vm);
-    if (!drawable(vm) || !shade(vm, &clut, &vcol, &abr))
+    if (!drawable(vm))
         return -1;
     /* in 16ths of a PSX pixel: PC pixels times 8 */
     x = RND(vm->pos[0]) * 8;
@@ -756,6 +866,6 @@ int anm_draw_2d_rotated(AnmVm *vm)
         xy[2 * i] = (int)((((cx * cs + cy * sn) >> 14) + x + 8) >> 4);
         xy[2 * i + 1] = (int)((((cy * cs - cx * sn) >> 14) + y + 8) >> 4);
     }
-    quad_prim(xy, s, clut, vcol, abr);
+    emit(vm, 1, xy);
     return 0;
 }

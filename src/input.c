@@ -2,6 +2,7 @@
 
 u16 input_held, input_pressed;
 u32 input_frame;
+int input_mode = INPUT_MENU;
 
 static u16 script[2 * 512];
 static int script_n, script_i;
@@ -24,16 +25,21 @@ static u16 map(u16 pad)
 
     if (pad & PAD_CROSS)
         b |= BTN_SHOOT;
-    if (pad & PAD_CIRCLE)
-        b |= BTN_BOMB;
-    if (pad & (PAD_SQUARE | PAD_R1))
-        b |= BTN_FOCUS;
-    if (pad & PAD_TRIANGLE)
-        b |= BTN_MENU;
-    if (pad & PAD_START)
-        b |= BTN_ENTER;
-    if (pad & PAD_SELECT)
-        b |= BTN_SKIP;
+    if (input_mode == INPUT_PLAY) {
+        if (pad & PAD_SQUARE)
+            b |= BTN_BOMB;
+        if (pad & (PAD_R1 | PAD_L1))
+            b |= BTN_FOCUS;
+        if (pad & PAD_START)
+            b |= BTN_MENU;
+        if (pad & PAD_SELECT)
+            b |= BTN_SKIP;
+    } else {
+        if (pad & PAD_CIRCLE)
+            b |= BTN_BOMB;
+        if (pad & PAD_START)
+            b |= BTN_ENTER;
+    }
     if (pad & PAD_UP)
         b |= BTN_UP;
     if (pad & PAD_DOWN)

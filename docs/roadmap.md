@@ -100,13 +100,21 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
   interpreter is a straight port of `RunAnm`. Positions stay in PC pixels and are halved when drawn.
   Sprites at scale 1 draw as rectangles; scaled, flipped or rotated ones as quads.
 - Colour: modulation by vertex colour; the colour op add (menu highlights) by tinted copies of the CLUT,
-  made on first use. Alpha: additive sprites exact; normal sprites opaque, 50% or hidden (64/192
-  thresholds), which is exact for the menu's 50% items but steps through fades. Screen fades darken the
-  backdrop instead of drawing a black rectangle over it, which is the same and costs nothing.
+  made on first use. Screen fades darken the backdrop instead of drawing a black rectangle over it,
+  which is the same and costs nothing.
+- Alpha: additive sprites scale their vertex colour, which is exact. Normal sprites can only be drawn
+  three ways (not at all, 50%, opaque), and any scheme that switches between them makes the background
+  jump by half somewhere in a fade (simulated against exact blending). So a fading sprite mixes two of
+  them pixel by pixel: a first rectangle marks an 8x8 ordered pattern with the GPU's mask bit, and the
+  sprite's passes skip or cover the marked pixels. 16 levels, averaging to the exact alpha, no flicker;
+  one or two extra rectangles a fading sprite. Caveat: a semi-transparent texel drawn earlier leaves the
+  mask bit set where it lands, so a later fading sprite gets its 50% pass there instead of opaque.
 - `src/title.c` (done): the title screen and main menu from `MainMenu`, with the cursor, highlight, fades
   and exit animations, on the console at 16-33 lines of CPU and 130-139 of GPU a frame. Choosing an item
   plays the exit and returns to the title until the next screens are ported.
 - `tools/padscript.py` scripts the pad from the host and can end a run at a given frame, for screenshots.
+- Controls (decided 2026-12-25): in play, cross shoots, square bombs, R1/L1 focus, start pauses, select
+  skips; in menus, cross or start confirms, circle goes back. Two layouts in `src/input.c`.
 - Not yet: 3D sprites (the stage backgrounds' `Draw3D`), texture scroll, text drawn into textures.
 
 ### 3. Playable stage 1 (no background, no sound)

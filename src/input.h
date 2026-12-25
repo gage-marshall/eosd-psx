@@ -1,6 +1,9 @@
 /*
- * Controller input as the game's buttons. Cross shoots (Z), circle bombs (X), square focuses (Shift),
- * start is Enter, triangle is Esc.
+ * Controller input as the game's buttons (decided 2026-12-25; the key config screen will remap them):
+ *   in play:   cross shoots (Z), square bombs (X), R1 or L1 focuses (Shift), start pauses (Esc),
+ *              select skips dialogue (Ctrl)
+ *   in menus:  cross or start confirms (Z, Enter), circle goes back (X); the d-pad moves
+ * The game asks for its own buttons everywhere; input_mode says which of the two layouts makes them.
  *
  * For tests, the host can script the pad: gen/test/pad.bin, pairs of u16 (frame, PAD_* bits held from
  * that frame on). Bits 0xFFFF end the program at that frame, so a screenshot shows it.
@@ -25,7 +28,11 @@
 #define BTN_RETURNMENU  (BTN_MENU | BTN_BOMB)
 #define BTN_ANYMENU     0       /* Q and S: no PSX buttons */
 
+#define INPUT_MENU  0
+#define INPUT_PLAY  1
+
 extern u16 input_held, input_pressed;
+extern int input_mode;          /* INPUT_MENU or INPUT_PLAY */
 extern u32 input_frame;
 
 void input_init(void);
