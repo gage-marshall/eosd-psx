@@ -141,6 +141,14 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
   The next gains are a smaller hot struct and the 1 KB scratchpad, not instruction scheduling.
   Bullets keep their quad's corner offsets, worked out when they turn, so drawing is additions; sprites
   carry ready-made packet words (`AnmSprite.tex_rect` and the rest).
+- **The player (`src/player.c`), done:** a port of `Player.cpp` in fixed point: movement with the PC's
+  direction rules and speeds, focus, the options' focus animation, the spawn and invulnerability states,
+  and all four shot types' tables, generated from the decomp's `BulletData.cpp` by `tools/genshot.py`
+  into `src/shotdata.c` (code, not game data). Velocities and angles are worked out on the host, so
+  firing needs no trigonometry. Start on the main menu begins a game on an empty, clipped playfield
+  (`src/game.c`); test controls until items and the character select exist: L2/R2 power down/up a
+  level, select changes the shot type.
+  Not yet: bombs, death (needs enemy bullets), homing on enemies, Marisa B's lasers, shot sounds.
 - **A list node must be at most 16 words.** Larger linked-list nodes are corrupted on the SCPH-5501
   (64 words drew nothing; 252 drew garbage and hung the GPU). Hand-written loops write one node per
   primitive with the SDK's `prim_open`/`prim_close`.

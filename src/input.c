@@ -1,6 +1,7 @@
 #include "input.h"
 
 u16 input_held, input_pressed;
+u16 input_pad_held, input_pad_pressed;
 u32 input_frame;
 int input_mode = INPUT_MENU;
 
@@ -68,6 +69,8 @@ int input_poll(void)
         script_prev = script_held;
     }
     input_frame++;
+    input_pad_held = held;
+    input_pad_pressed = pressed;
     input_held = map(held);
     input_pressed = map(pressed);
     return 0;

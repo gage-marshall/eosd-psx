@@ -32,6 +32,7 @@
 #define INPUT_PLAY  1
 
 extern u16 input_held, input_pressed;
+extern u16 input_pad_held, input_pad_pressed;   /* the pad's own PAD_ bits, for test controls */
 extern int input_mode;          /* INPUT_MENU or INPUT_PLAY */
 extern u32 input_frame;
 

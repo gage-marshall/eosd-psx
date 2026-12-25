@@ -140,14 +140,14 @@ static void update_main_menu(void)      /* MainMenu::OnUpdateMainMenu */
         m.cursor = ITEM_QUIT;
 }
 
-void title_update(void)
+int title_update(void)
 {
     int i;
 
     switch (m.state) {
     case STATE_INIT:
         if (load_title_screen())
-            return;
+            return -1;
         /* fall through */
     case STATE_TITLE:
         if (update_title_screen())
@@ -157,11 +157,11 @@ void title_update(void)
         update_main_menu();
         break;
     case STATE_LEAVING:
-        if (m.timer >= 90) {            /* the menu's exit has played: back to the title */
+        if (m.timer >= 90) {            /* the menu's exit has played */
             m.fade_out = m.fade_timer = 0;
             m.timer = 0;
             m.state = STATE_INIT;
-            return;
+            return m.cursor;
         }
         break;
     }
@@ -169,6 +169,7 @@ void title_update(void)
     for (i = 0; i < VMS; i++)
         if (anm_should_draw(&m.vms[i]))
             anm_run(&m.vms[i]);
+    return -1;
 }
 
 void title_draw(void)                   /* MainMenu_OnDraw */

@@ -1,14 +1,18 @@
 /*
- * EoSD for the PlayStation: the main loop. For now the title screen and main menu (phase 2).
+ * EoSD for the PlayStation: the main loop. The title screen and main menu; Start begins a game
+ * (for now the player on an empty playfield, phase 3).
  */
 #include "types.h"
 #include "anm.h"
 #include "input.h"
 #include "title.h"
+#include "player.h"
+#include "game.h"
 
 int main(void)
 {
     u32 worst_cpu = 0, worst_gpu = 0;
+    int playing = 0;
 
     gpu_init();
     input_init();
@@ -17,10 +21,16 @@ int main(void)
     for (;;) {
         if (input_poll())
             break;
-        title_update();
+        if (playing)
+            game_update();
+        else if (title_update() == TITLE_START)
+            playing = !game_init(REIMU_A);
         frame_begin(RGB(0, 0, 0));
         anm_frame_begin();
-        title_draw();
+        if (playing)
+            game_draw();
+        else
+            title_draw();
         frame_end();
         if (frame_cpu_lines > worst_cpu)
             worst_cpu = frame_cpu_lines;
