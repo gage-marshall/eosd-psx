@@ -16,6 +16,7 @@
 #include "gm.h"
 #include "item.h"
 #include "hud.h"
+#include "banner.h"
 #include "effect.h"
 
 #define REGION_X    region_x    /* the game region's place: gm.c, moved by the screen shake */
@@ -659,18 +660,20 @@ restart:
             } else
                 e->shot.flags &= ~EX_SPAWN_SOUND;
             break;
-        case OP_SPELLCARD_START:        /* the name and its banner come with the HUD */
+        case OP_SPELLCARD_START:
+            banner_spell(S16(a, 0), S16(a, 1));
             spell_ticks = 1;
             spell_capturing = 1;
             spell_id = S16(a, 1);
             spell_capture_score = spell_score(spell_id);
             game_spell_bg(1);
-            sound_play(SOUND_SPELLCARD);   /* ShowSpellcard's: the name and portrait come with the HUD */
+            sound_play(SOUND_SPELLCARD);   /* ShowSpellcard's */
             bullets_despawn(0);
             reset_rank(e);
             break;
         case OP_SPELLCARD_END:
             if (spell_ticks) {
+                banner_end_spell();
                 if (spell_ticks == 1) {
                     bullets_despawn_for_score(12800, 1);
                     if (spell_capturing) {  /* captured: the score and a tenth more for each second left */

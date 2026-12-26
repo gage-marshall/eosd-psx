@@ -338,15 +338,15 @@ void hud_draw_field(void)
             s[6] = ' ';
         }
         s[14] = 0;
-        print(region_x + AT(bonus.x), region_y + AT(bonus.y), s, COLOR_LIGHT_YELLOW, 1);
+        print(AT(bonus.x), AT(bonus.y), s, COLOR_LIGHT_YELLOW, 1);     /* Draw2D: screen coordinates */
     }
     if (full_power.shown)
-        print(region_x + AT(full_power.x), region_y + AT(full_power.y), "Full Power Mode!!", COLOR_PALE_BLUE, 1);
+        print(AT(full_power.x), AT(full_power.y), "Full Power Mode!!", COLOR_PALE_BLUE, 1);
     if (spell_bonus.shown) {
-        print(region_x + AT((384 - 17 * 16) / 2), region_y + AT(64), "Spell Card Bonus!", COLOR_RED, 1);
+        print(AT(32 + (384 - 17 * 16) / 2), AT(16 + 64), "Spell Card Bonus!", COLOR_RED, 1);
         s[0] = '+';
         n = digits(s + 1, spell_bonus.n, 1) + 1;
-        print(region_x + AT((384 - n * 32) / 2), region_y + AT(80), s, COLOR_LIGHT_RED, 2);
+        print(AT(32 + (384 - n * 32) / 2), AT(16 + 80), s, COLOR_LIGHT_RED, 2);
     }
 }
 

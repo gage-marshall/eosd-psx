@@ -205,6 +205,14 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
   select, result and others, 25 in all), colour and alpha both, as thcrap does.
   VRAM: the sheets now have eight texture pages: two under the text slots (x 512-767, y 256-479) and
   two that share the title's backdrop area (x 512-767, y 0-255), which the game doesn't use.
+- **Name banners, done (Stage 1 checked):** `src/banner.c`, from ShowBombNamePortrait, ShowSpellcard,
+  DrawStageElements and MSG_MUSIC: the bomb's and spell card's names on their bars with the portraits,
+  the stage's title with "STAGE N", the songs' titles. `tools/names.py` renders them per stage into
+  gen/msg/namesN.txb from the patch's spells.js, stages.js, themes.js and stringdefs.js (only the
+  stage's own spell cards, found in its ECL, to keep the bank under 24 KB); lines wider than the field
+  are squeezed (two of Extra's). text.anm's scripts move them as on PC; anm_load now takes render-target
+  sheets (scripts only). Draw2D sprites are in screen coordinates, Draw3D ones in the game region's: the
+  titles follow the shake, the banners don't (as the PC). The text fades in three steps (a CLUT pair).
 - **Sound effects, done:** the 26 WAVs become one SPU ADPCM bank (`tools/sfx.py`, 354 KB, in gen/),
   uploaded in 16 KB pieces at start. `src/sound.c` keeps the PC's rules: 32 sounds, each its own
   recording and volume (g_SoundEffects, centibels to linear), restarting itself on its own voice; at

@@ -38,14 +38,23 @@ def clean(s):
     return re.sub(r'<[^>]*>', '', s).strip()
 
 
-def render(s, fontpath):
-    """A line as (width, height, 4bpp texels, low nibble first): width a multiple of 4."""
+def natural_width(s, fontpath):
+    """A line's width in PSX pixels, unsqueezed."""
+    return int(font(fontpath).getlength(s) / 4) + 2
+
+
+def render(s, fontpath, max_w=None):
+    """A line as (width, height, 4bpp texels, low nibble first): width a multiple of 4. A line wider than
+    max_w is squeezed to it."""
     S = 4
     f = font(fontpath)
     w = max(4, int(f.getlength(s) / S) + 3)
     big = Image.new('L', (w * S, H * S), 0)
     if s:
         ImageDraw.Draw(big).text((S, BASE * S), s, font=f, fill=255, anchor='ls', stroke_width=1, stroke_fill=255)
+    if max_w and w > max_w:
+        big = big.resize((max_w * S, H * S), Image.BOX)
+        w = max_w
     cov = np.asarray(big.resize((w, H), Image.BOX), dtype=np.float32) / 255
     lt = np.where(cov < 0.25, 0, np.where(cov < 0.75, 1, 2))
     ls = np.zeros_like(lt)

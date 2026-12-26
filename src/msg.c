@@ -5,6 +5,7 @@
 #include "host.h"
 #include "anm.h"
 #include "note.h"
+#include "banner.h"
 
 #define MSG_MAX     10240
 #define BANK_MAX    (112 * 1024)            /* the largest, Extra's, is 105 KB */
@@ -240,7 +241,10 @@ void msg_update(void)
         case MSG_SKIPPABLE:
             skippable = ARG(0);
             break;
-        default:                /* portraits, music: with the HUD and sound */
+        case MSG_MUSIC:         /* the song's title; the song itself comes with the music */
+            banner_song(ARG(0));
+            break;
+        default:
             break;
         }
         ip += 4 + ip[3];

@@ -63,6 +63,7 @@ import anm as anmlib
 import ecl
 import msg
 import msgtext
+import names
 import sfx
 
 LEVEL_EDGES = (1 / 16, 0.25, 0.75)          # alpha level boundaries: none | faint | half | opaque
@@ -555,6 +556,14 @@ def main():
             print(f'{name}: {w}')
         open(os.path.join(a.out, 'msg', name + '.msg'), 'wb').write(data)
         print(f'{name:10} dialogue      {len(data):6} bytes, text {len(bank):6} bytes, widest line {widest}')
+    for stage in range(1, 8):       # the names drawn at run time on PC: spell cards, bombs, titles
+        name = f'names{stage}'
+        path = glob.glob(os.path.join(a.game, '*', f'ecldata{stage}.ecl'))
+        if (want and name not in want) or not path or not a.thcrap:
+            continue
+        data, squeezed = names.bank(stage, open(path[0], 'rb').read(), a.thcrap)
+        open(os.path.join(a.out, 'msg', name + '.txb'), 'wb').write(data)
+        print(f'{name:10} names         {len(data):6} bytes' + (f', squeezed: {squeezed}' if squeezed else ''))
     if not want or 'sfx' in want:
         n = sfx.build(a.game, os.path.join(a.out, 'sfx.bin'))
         print(f'{"sfx":10} sounds        {n:6} bytes')

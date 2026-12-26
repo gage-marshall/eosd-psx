@@ -174,7 +174,7 @@ static int place(int w, int h, int *page, int *u0, int *v0)
 int anm_load(char *name, int id_offset)
 {
     char file[48];
-    int n, i, nspr, nscr, tw, th, nclut, page, u0, v0, row, id;
+    int n, i, nspr, nscr, tw, th, nclut, page, u0, v0, row, id, target;
     u32 o_spr, o_clut, o_tex, o_scr, blen;
     AnmSheet *sh;
     u8 *rec, *blob;
@@ -186,10 +186,11 @@ int anm_load(char *name, int id_offset)
         printf("anm: can't load %s (%d)\n", file, n);
         return -1;
     }
-    if (U16AT(loadbuf, 6) & 3) {
+    if (U16AT(loadbuf, 6) & 2) {
         printf("anm: %s is not an 8bpp sheet\n", file);
         return -1;
     }
+    target = U16AT(loadbuf, 6) & 1;     /* a render target (text.anm): scripts and sprite sizes, no texture */
     nspr = U16AT(loadbuf, 8);
     nscr = U16AT(loadbuf, 10);
     tw = U16AT(loadbuf, 12);
@@ -201,11 +202,13 @@ int anm_load(char *name, int id_offset)
     o_scr = U32AT(loadbuf, 36);
     blen = U32AT(loadbuf, 40);
 
-    if (place(tw, th, &page, &u0, &v0)) {
+    if (target)
+        page = u0 = v0 = nclut = 0;
+    else if (place(tw, th, &page, &u0, &v0)) {
         printf("anm: no room in VRAM for %s (%dx%d)\n", file, tw, th);
         return -1;
     }
-    if (clut_x(clut_used) != clut_x(clut_used + nclut - 1))    /* a sheet's CLUTs stay in one column */
+    if (nclut && clut_x(clut_used) != clut_x(clut_used + nclut - 1))    /* a sheet's CLUTs stay in one column */
         clut_used = (clut_used / 32 + 1) * 32;
     if (clut_used + nclut > CLUT_ROWS - TINT_ROWS) {
         printf("anm: no room for %s's CLUTs\n", file);
@@ -226,7 +229,8 @@ int anm_load(char *name, int id_offset)
     sh->nclut = nclut;
     sh->clut_row = row;
 
-    upload(pages[page].x + u0 / 2, pages[page].y + v0, tw / 2, th, (u32 *)((u8 *)loadbuf + o_tex));
+    if (!target)
+        upload(pages[page].x + u0 / 2, pages[page].y + v0, tw / 2, th, (u32 *)((u8 *)loadbuf + o_tex));
     for (i = 0; i < nclut; i++)
         upload(clut_x(row + i), clut_y(row + i), 256, 1, (u32 *)((u8 *)loadbuf + o_clut + 512 * i));
     copy(sh->cluts, (u8 *)loadbuf + o_clut, nclut * 512);

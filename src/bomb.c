@@ -12,6 +12,7 @@
 #include "fx.h"
 #include "item.h"
 #include "effect.h"
+#include "banner.h"
 
 #define REGION_X    region_x    /* the game region's place: gm.c, moved by the screen shake */
 #define REGION_Y    region_y
@@ -41,14 +42,16 @@ static void start(Player *p, s32 duration, s32 t)
     items_magnet_all();
     p->bomb.duration = duration;
     p->state_timer = t;
-    sound_play(SOUND_SPELLCARD);       /* ShowBombNamePortrait's: the name and portrait come with the HUD */
+    sound_play(SOUND_SPELLCARD);       /* ShowBombNamePortrait */
+    banner_bomb(p->shot, p->shot == REIMU_A || p->shot == MARISA_B ? 0x4A1 : 0x4A3);
 }
 
 static int finished(Player *p)
 {
     if (p->bomb.timer < p->bomb.duration)
         return 0;
-    p->bomb.active = 0;                 /* EndPlayerSpellcard: the name goes, with the HUD */
+    p->bomb.active = 0;
+    banner_end_bomb();                  /* EndPlayerSpellcard */
     p->bomb_slow = 0;
     return 1;
 }

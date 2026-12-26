@@ -26,6 +26,7 @@
 #include "note.h"
 #include "game.h"
 #include "hud.h"
+#include "banner.h"
 
 #define FIELD_X 16
 #define FIELD_Y 8
@@ -146,6 +147,8 @@ int game_load_stage(void)
         printf("game: no HUD sheets\n");
         return -1;
     }
+    if (banner_load(stage))
+        printf("game: no name banners\n");
     spell_bg_state = 0;
     shake_dur = 0;
     region_x = FX(32);
@@ -364,6 +367,7 @@ void game_update(void)
         anm_run(&spell_bg);
     }
     hud_update(enemy_boss_present());   /* Gui_OnUpdate: its elements, then the dialogue */
+    banner_update();
     msg_update();
     if (msg_stage_finished == 1) {
         stage_clear();
@@ -425,6 +429,7 @@ void game_draw(void)
         hud_draw_stage_clear(stage, player_graze, player_power, point_items, player_lives, player_bombs, difficulty,
                              stage_score);
     msg_draw();
+    banner_draw();
     hud_draw_field();
     clip_rect(0, 0, 320, 240);
     hud_draw_panel();
