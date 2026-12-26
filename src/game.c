@@ -27,6 +27,7 @@
 #include "game.h"
 #include "hud.h"
 #include "banner.h"
+#include "stage.h"
 
 #define FIELD_X 16
 #define FIELD_Y 8
@@ -149,6 +150,8 @@ int game_load_stage(void)
     }
     if (banner_load(stage))
         printf("game: no name banners\n");
+    if (stage_load(stage))
+        printf("game: no background\n");
     spell_bg_state = 0;
     shake_dur = 0;
     region_x = FX(32);
@@ -286,20 +289,21 @@ static void pause_update(void)
 /* Test runs: where the worst CPU frame's time went, in scanlines (root counter 1) */
 #define T1_CNT  (*(volatile u32 *)0x1F801110)
 #define PROF(n) (prof_t[n] = T1_CNT)
-static u32 prof_t[12], prof_worst[12], prof_worst_total, prof_frame_no, prof_counts[4], gpu_worst, gpu_worst_frame, gpu_counts[3];
+static u32 bg_sum, bg_quads, bg_frames;
+static u32 prof_t[13], prof_worst[13], prof_worst_total, prof_frame_no, prof_counts[4], gpu_worst, gpu_worst_frame, gpu_counts[3];
 
 static void prof_frame(void)
 {
-    u32 total = 0, d[12];
+    u32 total = 0, d[13];
     int i;
 
     for (i = 1; i < 12; i++) {
-        d[i] = (prof_t[i] - prof_t[i - 1]) & 0xFFFF;
+        d[i] = (prof_t[i] - prof_t[i == 6 ? 12 : i - 1]) & 0xFFFF;     /* 6: the background, from 12 */
         if (d[i] > 2000)
             return;                             /* a bad read of the counter */
-        if (i != 6)
-            total += d[i];
+        total += d[i];
     }
+    bg_sum += d[6], bg_quads += (u32)stage_quads, bg_frames++;
     if (frame_gpu_lines > gpu_worst) {
         gpu_worst = frame_gpu_lines;            /* the previous frame's GPU time */
         gpu_worst_frame = input_frame - 1;
@@ -360,6 +364,7 @@ void game_update(void)
     }
     gm_frame();                 /* GameManager's callback comes first */
     shake_update();
+    stage_update();
     if (spell_bg_state) {       /* the stage's, before the enemies' scripts */
         if (spell_bg_ticks == 60)
             spell_bg_state = 2;
@@ -407,9 +412,12 @@ static void draw_retry(void)
 
 void game_draw(void)
 {
+    PROF(12);
     rect(FIELD_X, FIELD_Y, FIELD_W, FIELD_H, RGB(0, 0, 0), BLEND_NONE);     /* outside the shaken viewport */
-    rect(clip_x, clip_y, clip_w, clip_h, RGB(24, 20, 48), 0);
+    rect(clip_x, clip_y, clip_w, clip_h, stage_fog_rgb(), BLEND_NONE);
     clip_rect(clip_x, clip_y, clip_w, clip_h);
+    if (spell_bg_state != 2)            /* the PC stops drawing it once the card's has faded in */
+        stage_draw();
     if (spell_bg_state)
         anm_draw_tiled(&spell_bg);
     PROF(6);
@@ -447,11 +455,18 @@ void game_debug(void)
     printf("worst frame %d lines: update player %d enemies %d effects %d items %d bullets %d\n",
            (int)prof_worst_total, (int)prof_worst[1], (int)prof_worst[2], (int)prof_worst[3], (int)prof_worst[4],
            (int)prof_worst[5]);
-    printf("  %d tint uploads in it\n", (int)prof_counts[3]);
+    {
+        extern u32 stage_tv, stage_tr, stage_te, stage_n;
+        if (stage_n)
+            printf("  background per frame: cull %d, project %d of %d (with emit) lines\n", (int)(stage_tv / stage_n),
+                   (int)(stage_tr / stage_n), (int)(stage_te / stage_n));
+    }
+    printf("  %d tint uploads in it; background on average %d lines, %d quads\n", (int)prof_counts[3],
+           bg_frames ? (int)(bg_sum / bg_frames) : 0, bg_frames ? (int)(bg_quads / bg_frames) : 0);
     printf("  at frame %d with %d bullets, %d effects, %d items; worst GPU %d lines at frame %d (%d, %d, %d)\n",
            (int)prof_frame_no, (int)prof_counts[0], (int)prof_counts[1], (int)prof_counts[2], (int)gpu_worst,
            (int)gpu_worst_frame, (int)gpu_counts[0], (int)gpu_counts[1], (int)gpu_counts[2]);
-    printf("  draw enemies %d player %d effects %d items %d bullets %d\n", (int)prof_worst[7],
+    printf("  draw background %d (%d quads) enemies %d player %d effects %d items %d bullets %d\n", (int)prof_worst[6], stage_quads, (int)prof_worst[7],
            (int)prof_worst[8], (int)prof_worst[9], (int)prof_worst[10], (int)prof_worst[11]);
 
     for (i = 0; i < MAX_ENEMY_BULLETS && n < 16; i++, b++) {

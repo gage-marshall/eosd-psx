@@ -64,6 +64,7 @@ import ecl
 import msg
 import msgtext
 import names
+import std
 import sfx
 
 LEVEL_EDGES = (1 / 16, 0.25, 0.75)          # alpha level boundaries: none | faint | half | opaque
@@ -564,6 +565,14 @@ def main():
         data, squeezed = names.bank(stage, open(path[0], 'rb').read(), a.thcrap)
         open(os.path.join(a.out, 'msg', name + '.txb'), 'wb').write(data)
         print(f'{name:10} names         {len(data):6} bytes' + (f', squeezed: {squeezed}' if squeezed else ''))
+    os.makedirs(os.path.join(a.out, 'st'), exist_ok=True)
+    for path in sorted(glob.glob(os.path.join(a.game, '*', 'stage*.std'))):
+        name = os.path.splitext(os.path.basename(path))[0]
+        if want and name not in want:
+            continue
+        data, n = std.convert(open(path, 'rb').read())
+        open(os.path.join(a.out, 'st', name + '.stb'), 'wb').write(data)
+        print(f'{name:10} background    {len(data):6} bytes  {n[0]} objects, {n[1]} quads, {n[2]} placed, {n[3]} ops')
     if not want or 'sfx' in want:
         n = sfx.build(a.game, os.path.join(a.out, 'sfx.bin'))
         print(f'{"sfx":10} sounds        {n:6} bytes')

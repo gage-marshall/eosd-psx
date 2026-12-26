@@ -205,6 +205,19 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
   select, result and others, 25 in all), colour and alpha both, as thcrap does.
   VRAM: the sheets now have eight texture pages: two under the text slots (x 512-767, y 256-479) and
   two that share the title's backdrop area (x 512-767, y 0-255), which the game doesn't use.
+- **Stage background, Stage 1 checked (phase 4):** `src/stage.c` (+ `stageasm.s`), from Stage.cpp and
+  SetupCamera. `tools/std.py` turns the .std into gen/st/stageN.stb (all its geometry is whole numbers in
+  16 bits; the camera script 16.16). The GTE projects the quads with the PC's camera (30 degree view,
+  836 px off, turned by the script's facing); the PC's projection, worked in Python, lands on the
+  console's tile edges. Fog is the PC's linear table fog on eye depth, as the corners' colours going to
+  black (exact for a black fog; Stage 1's is (16,0,32)); a coloured fog wants a second, additive pass.
+  Cost, Stage 1 Normal: about 70-85 lines a frame (cull 11-15, GTE 17-21, packets 30-36, ~200 quads).
+  What made it so: quads' scripts are static, so every quad's corners and texture words are worked out
+  once per object and the GTE's translation places each copy; placements wholly beyond the far plane
+  are skipped before any projection, quads beyond it after (both the fog's colour, as the cleared field
+  is); the packet loop is assembly. Left: textures are the half-scale sheets, magnified about 2x near
+  the bottom; no depth sort within a layer (the PC has a z-buffer). If it must get cheaper: draw it
+  every other frame into the free VRAM at (320,0), 192x240, and copy it to the (shaken) field.
 - **Name banners, done (Stage 1 checked):** `src/banner.c`, from ShowBombNamePortrait, ShowSpellcard,
   DrawStageElements and MSG_MUSIC: the bomb's and spell card's names on their bars with the portraits,
   the stage's title with "STAGE N", the songs' titles. `tools/names.py` renders them per stage into

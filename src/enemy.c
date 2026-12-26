@@ -17,6 +17,7 @@
 #include "item.h"
 #include "hud.h"
 #include "banner.h"
+#include "stage.h"
 #include "effect.h"
 
 #define REGION_X    region_x    /* the game region's place: gm.c, moved by the screen shake */
@@ -724,8 +725,10 @@ restart:
         case OP_EFFECT_SOUND:
             sound_play(I32(a, 0));
             break;
+        case OP_STD_UNPAUSE:            /* the stage background's camera goes on */
+            stage_unpause = 1;
+            break;
         case OP_DEBUG_WATCH:
-        case OP_STD_UNPAUSE:            /* the stage background */
             break;
         case OP_BOSS_SET_LIFE_COUNT:
             hud_boss_lives = I32(a, 0);
