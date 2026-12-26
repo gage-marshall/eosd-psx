@@ -29,7 +29,7 @@ for f in $srcs; do
 done
 rm -f "$O_PORT/$NAME.out" "$O_PORT/$NAME.exe"     # a failed link leaves nothing to run by mistake
 $LD -T 80010000 -e _start -o "$O_PORT/$NAME.out" $O/sdk/crt0.o $objs $O/libpsx.a
-python3 tools/mkexe.py "$O_PORT/$NAME.out" "$O_PORT/$NAME.exe" | tee /dev/stderr | python3 -c '
+python3 tools/mkexe.py "$O_PORT/$NAME.out" "$O_PORT/$NAME.exe" 2>&1 | tee /dev/stderr | python3 -c '
 import re, sys
 m = re.search(r"bss (0x[0-9a-f]+) \+(0x[0-9a-f]+)", sys.stdin.read())
 end = int(m.group(1), 16) + int(m.group(2), 16) if m else 0

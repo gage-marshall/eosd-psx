@@ -96,6 +96,7 @@ int laser_spawn(Shooter *s, int aimed);
 void bullets_despawn(int items);            /* DespawnBullets: with items, every one a star */
 int bullets_despawn_for_score(int max, int items);  /* DespawnBulletsForScore: adds and returns the bonus */
 void bullets_update(void);
+void bullet_recolor(Bullet *b, int color);  /* SetSprite(baseSpriteId + color), as the bosses' moves do */
 void bullets_draw(void);
 
 #endif

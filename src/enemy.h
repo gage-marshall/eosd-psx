@@ -1,7 +1,6 @@
 /*
  * Enemies and their scripts: the decomp's EclManager (RunEcl) and EnemyManager (the timeline, the
  * enemies' update and draw), on scripts that tools/ecl.py has put into fixed point.
- * Not yet: lasers, effects (particles), items, dialogue, the special instructions (EX_INS), sounds.
  */
 #ifndef ENEMY_H
 #define ENEMY_H
@@ -20,6 +19,7 @@ typedef struct {
     s32 i[4], f[4], c[4];           /* I0-I3, F0-F3 (16.16), IC0-IC3 */
     s32 cmp;
     s16 sub;
+    s8 func;                        /* EX_INS_REPEAT's special move, run every frame, or -1 */
 } EclContext;
 
 typedef struct {
@@ -48,6 +48,7 @@ typedef struct {
     s8 death_particle, death_spark;
     struct Effect *orbit[12];       /* the boss's orbiting lights (MAX_ENEMY_ORBIT_EFFECTS) */
     s32 orbit_count, orbit_radius;
+    s32 bat_angle, bat_timer, transform_timer;      /* Remilia's wings and bats (exins.c) */
 } Enemy;
 
 extern Enemy enemies[MAX_ENEMIES];

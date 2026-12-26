@@ -236,3 +236,8 @@ void effects_debug(void)
                    (int)effects[i].vm.sx);
         }
 }
+
+void effect_set_motion(struct Effect *e, s32 vx, s32 vy, s32 ax, s32 ay)    /* velocity, acceleration */
+{
+    e->s.vx = vx, e->s.vy = vy, e->s.ax = ax, e->s.ay = ay;
+}

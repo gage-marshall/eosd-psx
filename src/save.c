@@ -23,6 +23,7 @@
 
 SaveData save;
 int save_card = -1;
+u32 test_flags;                     /* tools/padscript.py's: 1 all stages cleared, 2 invincible */
 static u8 fr[128];
 static u8 icon[32 + 128 * ICON_FRAMES];
 static int have_icon;
@@ -129,6 +130,13 @@ void save_init(void)
         defaults();
     } else
         printf("save: loaded from the card\n");
+    if (host_load("test/flags.bin", &test_flags, 4) == 4 && (test_flags & 1)) {    /* tools/padscript.py */
+        int sh, d;
+
+        for (sh = 0; sh < SAVE_SHOTS; sh++)
+            for (d = 0; d < SAVE_DIFFS; d++)
+                save.cleared[sh][d] = 6;
+    }
     apply();
 }
 

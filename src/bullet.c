@@ -935,3 +935,12 @@ void bullets_draw(void)
         draw_flares();
     }
 }
+
+/* a bullet's colour changed by a boss's special move: its sprite now, or when its spawn effect ends */
+void bullet_recolor(Bullet *b, int color)
+{
+    b->color = (s16)color;
+    b->main_sprite = (s16)(templates[b->type][0].sprite_id + color);
+    if (b->state == BULLET_FIRED)
+        anm_set_sprite(&b->vm, b->main_sprite);
+}

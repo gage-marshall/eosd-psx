@@ -32,6 +32,7 @@
 #include "stagemenu.h"
 #include "config.h"
 #include "save.h"
+#include "exins.h"
 
 #define FIELD_X 16
 #define FIELD_Y 8
@@ -152,6 +153,7 @@ int game_load_stage(void)
     }
     if (banner_load(stage))
         printf("game: no name banners\n");
+    gm_time_stopped = 0;
     if (stage_load(stage))
         printf("game: no background\n");
     music_play(stage_song(0));          /* GameManager's AddedCallback: the stage's song */
@@ -174,6 +176,7 @@ int game_continues(void) { return continues_used; }       /* the difficulty sele
 int game_init(int shot)
 {
     gm_start(game_difficulty);
+    gm_time_stopped = 0;
     shot_type = shot;
     stage = game_practice ? game_practice_stage + 1 : 1;
     continues_used = 0;
@@ -183,6 +186,8 @@ int game_init(int shot)
     player_lives = cfg_lives;
     player_bombs = cfg_bombs;
     player_power = 0;
+    if (test_flags & 2)
+        player_invincible = 1;
     if (game_practice) {                /* GameManager_AddedCallback: the defaults, and power for the stage */
         player_lives = 2;               /* DEFAULT_LIFE_COUNT */
         player_bombs = 3;               /* DEFAULT_BOMB_COUNT */
@@ -369,16 +374,21 @@ void game_update(void)
     }
     gm_frame();                 /* GameManager's callback comes first */
     shake_update();
-    stage_update();
-    if (spell_bg_state) {       /* the stage's, before the enemies' scripts */
+    if (gm_time_stopped)        /* Sakuya's time stop: the stage stands, her card's background darkens */
+        spell_bg.color = 0x60803030;
+    else
+        stage_update();
+    if (spell_bg_state && !gm_time_stopped) {   /* the stage's, before the enemies' scripts */
         if (spell_bg_ticks == 60)
             spell_bg_state = 2;
         spell_bg_ticks++;
         anm_run(&spell_bg);
     }
-    hud_update(enemy_boss_present());   /* Gui_OnUpdate: its elements, then the dialogue */
-    banner_update();
-    msg_update();
+    if (!gm_time_stopped) {
+        hud_update(enemy_boss_present());   /* Gui_OnUpdate: its elements, then the dialogue */
+        banner_update();
+        msg_update();
+    }
     if (msg_stage_finished == 1) {
         stage_clear();
         msg_stage_finished = 2;
@@ -386,15 +396,18 @@ void game_update(void)
     }
     /* the PC's order: player, enemies (and their scripts), bullets */
     PROF(0);
-    player_update();
+    if (!gm_time_stopped)
+        player_update();
     PROF(1);
     enemies_update();
     PROF(2);
     effects_update();
     PROF(3);
-    items_update();             /* the PC runs items at the start of the bullets' frame */
-    PROF(4);
-    bullets_update();
+    if (!gm_time_stopped) {
+        items_update();         /* the PC runs items at the start of the bullets' frame */
+        PROF(4);
+        bullets_update();
+    }
     PROF(5);
 }
 

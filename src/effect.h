@@ -40,7 +40,8 @@ struct Effect *effect_spawn(int id, s32 x, s32 y, int count, u32 tint);   /* the
 /* the boss's orbiting light (ECL ORBIT_EFFECT): about (x, y), turning about axis dir (16.16) */
 struct Effect *effect_orbit(s32 x, s32 y, u32 tint, s32 *dir);
 void effect_orbit_follow(struct Effect *e, s32 x, s32 y, s32 radius);   /* UpdateOrbitEffects */
-void effect_fade(struct Effect *e);             /* ResetOrbitEffects: fade out over 16 frames */
+void effect_fade(struct Effect *e);
+void effect_set_motion(struct Effect *e, s32 vx, s32 vy, s32 ax, s32 ay);             /* ResetOrbitEffects: fade out over 16 frames */
 void effects_update(void);
 void effects_draw(void);
 void effects_debug(void);

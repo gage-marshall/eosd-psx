@@ -32,6 +32,7 @@ typedef struct {
 } SaveData;
 
 extern SaveData save;
+extern u32 test_flags;              /* tests only: 1 all stages cleared, 2 invincible */
 extern int save_card;               /* the last card result: 0 saved or loaded, -1 no card, -2 full, -3 failed */
 
 void save_init(void);               /* at start: from the card, or the PC's defaults; settings applied */

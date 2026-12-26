@@ -5,6 +5,10 @@
 
 Each step is FRAME:BUTTONS, the buttons held from that frame on ('+' between them, nothing for none);
 'stop' ends the program at that frame. With no steps, the file is removed (the pad alone again).
+
+Test flags, written to gen/test/flags.bin beside it (and removed with it):
+    --stages        every stage counts as cleared, so Practice Start offers them all
+    --invincible    the player starts invincible, as the pause code makes her
 """
 import os
 import struct
@@ -16,17 +20,31 @@ PAD = {'select': 0x0001, 'start': 0x0008, 'up': 0x0010, 'right': 0x0020, 'down':
 
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'gen', 'test', 'pad.bin')
 steps = []
+flags = 0
 for arg in sys.argv[1:]:
+    if arg == '--stages':
+        flags |= 1
+        continue
+    if arg == '--invincible':
+        flags |= 2
+        continue
     frame, _, names = arg.partition(':')
     bits = 0
     for n in filter(None, names.split('+')):
         bits |= PAD[n]
     steps.append((int(frame), bits))
+fout = os.path.join(os.path.dirname(out), 'flags.bin')
 if not steps:
-    if os.path.exists(out):
-        os.remove(out)
+    for f in (out, fout):
+        if os.path.exists(f):
+            os.remove(f)
     sys.exit(0)
 os.makedirs(os.path.dirname(out), exist_ok=True)
 with open(out, 'wb') as f:
     for frame, bits in sorted(steps):
         f.write(struct.pack('<HH', frame, bits))
+if flags:
+    with open(fout, 'wb') as f:
+        f.write(struct.pack('<I', flags))
+elif os.path.exists(fout):
+    os.remove(fout)

@@ -37,6 +37,7 @@ struct AnmSheet {
     u16 *cluts;             /* every CLUT, in RAM too: tinted copies are made from them */
     u8 *alpha;              /* each palette entry's alpha (256 a palette), or 0: for additive tints */
     int clut_row;           /* its first CLUT row */
+    int wrap;               /* its scripts scroll the texture: placed at a multiple of its size */
 };
 
 AnmSprite *anm_sprites[ANM_SPRITES];
@@ -143,22 +144,25 @@ void anm_unload_all(void)
 }
 
 /* A place for a texture of w x h texels: its page, and the u and v it starts at there. */
-static int place(int w, int h, int *page, int *u0, int *v0)
+static int place(int w, int h, int align, int *page, int *u0, int *v0)
 {
     int i, half, y;
 
     for (i = 0; i < NPAGES; i++) {
         if (w <= 128) {
-            for (half = 0; half < 2; half++)
-                if (page_fill[i][half] + h <= pages[i].h) {
+            for (half = 0; half < 2; half++) {
+                y = (page_fill[i][half] + align - 1) / align * align;
+                if (y + h <= pages[i].h) {
                     *page = i;
                     *u0 = half * 128;
-                    *v0 = page_fill[i][half];
-                    page_fill[i][half] += h;
+                    *v0 = y;
+                    page_fill[i][half] = y + h;
                     return 0;
                 }
+            }
         } else {
             y = page_fill[i][0] > page_fill[i][1] ? page_fill[i][0] : page_fill[i][1];
+            y = (y + align - 1) / align * align;
             if (y + h <= pages[i].h) {
                 *page = i;
                 *u0 = 0;
@@ -204,7 +208,7 @@ int anm_load(char *name, int id_offset)
 
     if (target)
         page = u0 = v0 = nclut = 0;
-    else if (place(tw, th, &page, &u0, &v0)) {
+    else if (place(tw, th, U16AT(loadbuf, 6) & 8 ? th : 1, &page, &u0, &v0)) {
         printf("anm: no room in VRAM for %s (%dx%d)\n", file, tw, th);
         return -1;
     }
@@ -228,6 +232,7 @@ int anm_load(char *name, int id_offset)
     sh->nspr = nspr;
     sh->nclut = nclut;
     sh->clut_row = row;
+    sh->wrap = (U16AT(loadbuf, 6) & 8) != 0;
 
     if (!target)
         upload(pages[page].x + u0 / 2, pages[page].y + v0, tw / 2, th, (u32 *)((u8 *)loadbuf + o_tex));
@@ -1084,4 +1089,9 @@ void anm_draw_tiled(AnmVm *vm)
             t.pos[1] = y;
             anm_draw_2d_rotated(&t);
         }
+}
+
+int anm_sprite_wraps(AnmSprite *s)     /* its sheet scrolls: aligned in VRAM for a texture window */
+{
+    return s && s->sheet && s->sheet->wrap;
 }

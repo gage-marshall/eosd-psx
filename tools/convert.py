@@ -356,6 +356,12 @@ def convert_sheet(path, name):
     a = anmlib.load(path)
     table, blob, additive = script_blob(a)
     flags = 4 if additive else 0
+    # Scripts that scroll their texture (stg2bg's water): the runtime repeats it in a GPU texture window,
+    # which needs the texture aligned to its own (power of two) size in VRAM: flag 8 asks the loader.
+    names = {k: v[0] for k, v in anmlib.OPS.items()}
+    if any(names.get(op) in ('scrollx', 'scrolly') for _, off in a.scripts
+           for _, _, op, _ in anmlib.instructions(a, off)):
+        flags |= 8
     sprites = [s for s in a.sprites]
     out_spr = []
     if a.texture.startswith('@'):

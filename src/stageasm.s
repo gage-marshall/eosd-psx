@@ -14,9 +14,12 @@
  * u32 *stage_emit_s(EmitCtx *c, u32 *bp)
  * c: sxy, sz, uv (4 words a quad; the first's bit 31 set when drawn), rgb (the command's top byte),
  *    count, fogtab (by sz >> 5), lo_x, hi_x, lo_y, hi_y, then out: last tag written (0 if none), drawn;
- *    then far: a quad with every corner beyond it is the fog's colour, as is the field under it.
- * Each node is 13 words: tag (12 << 24 | the next node's address), then the quad. Returns the word
- * after the last node.
+ *    then far: a quad with every corner beyond it is the fog's colour, as is the field under it;
+ *    then fogadd and fogadd_half (by sz >> 5, 0 for no fog pass): the fog's colour times its share,
+ *    for opaque quads and half-transparent ones.
+ * Each node is 13 words: tag (12 << 24 | the next node's address), then the quad. With a fog pass, each
+ * is followed by a 10-word node: tag, blend mode 1 (added), then an untextured gouraud quad of the fog's
+ * share at each corner. Returns the word after the last node.
  */
 	.globl	stage_emit_s
 	.ent	stage_emit_s
@@ -182,6 +185,59 @@ quad:
 	sw	t8, 48(a1)
 	addiu	a1, a1, 52
 	addiu	v0, v0, 1
+
+	/* the fog pass: the fog's share at each corner, added */
+	lw	a0, 36(sp)		/* the context */
+	lui	t8, 0x3E00
+	beq	t9, t8, 1f		/* half-transparent: half the fog */
+	lw	a0, 52(a0)		/* fogadd */
+	b	2f
+	nop
+1:	lw	a0, 36(sp)
+	nop
+	lw	a0, 56(a0)		/* fogadd_half */
+2:	beqz	a0, next
+	lw	s0, 0(t1)		/* depths again */
+	lw	s1, 4(t1)
+	lw	s2, 8(t1)
+	lw	s3, 12(t1)
+	srl	s0, s0, 5
+	sll	s0, s0, 2
+	addu	s0, s0, a0
+	lw	s0, 0(s0)
+	srl	s1, s1, 5
+	sll	s1, s1, 2
+	addu	s1, s1, a0
+	lw	s1, 0(s1)
+	srl	s2, s2, 5
+	sll	s2, s2, 2
+	addu	s2, s2, a0
+	lw	s2, 0(s2)
+	srl	s3, s3, 5
+	sll	s3, s3, 2
+	addu	s3, s3, a0
+	lw	s3, 0(s3)
+	addiu	t8, a1, 40		/* tag: 9 words, then the next node */
+	sll	t8, t8, 8
+	srl	t8, t8, 8
+	lui	t9, 0x0900
+	or	t8, t8, t9
+	sw	t8, 0(a1)
+	move	fp, a1
+	lui	t8, 0xE100		/* blend mode 1 (added), dither, draw to the display area */
+	ori	t8, t8, 0x0620
+	sw	t8, 4(a1)
+	lui	t8, 0x3A00		/* gouraud quad, semi-transparent */
+	or	s0, s0, t8
+	sw	s0, 8(a1)
+	sw	s4, 12(a1)
+	sw	s1, 16(a1)
+	sw	s5, 20(a1)
+	sw	s2, 24(a1)
+	sw	s6, 28(a1)
+	sw	s3, 32(a1)
+	sw	s7, 36(a1)
+	addiu	a1, a1, 40
 
 next:
 	addiu	t4, t4, -1

@@ -20,6 +20,7 @@
 #include "stage.h"
 #include "effect.h"
 #include "save.h"
+#include "exins.h"
 
 #define REGION_X    region_x    /* the game region's place: gm.c, moved by the screen shake */
 #define REGION_Y    region_y
@@ -799,7 +800,13 @@ restart:
             e->phase_timer = 0;
             break;
         case OP_SPELLCARD_FLAG_TIMEOUT: e->timeout_spell = (u8)I32(a, 0); break;
-        default:                        /* EX_INS_CALL and EX_INS_REPEAT: the bosses' special moves */
+        case OP_EX_INS_CALL:            /* the bosses' special moves (exins.c) */
+            exins_call(e, I32(a, 0), I32(a, 1));
+            break;
+        case OP_EX_INS_REPEAT:
+            e->ctx.func = (s8)(I32(a, 0) >= 0 && I32(a, 0) < EXINS_COUNT ? I32(a, 0) : -1);
+            break;
+        default:
             unhandled(op);
             break;
         }
@@ -866,6 +873,8 @@ moved:
                 e->pose_current = (u8)pose;
             }
         }
+        if (e->ctx.func >= 0)
+            exins_call(e, e->ctx.func, 0);
     }
     e->ctx.ip = ip;
     e->ctx.time++;
@@ -895,6 +904,7 @@ static void make_template(void)
     t->death_mode = 0;                  /* EnemyDeath_DespawnNoCallback */
     t->death_sub = -1;
     t->pending_interrupt = -1;
+    t->ctx.func = -1;
     t->life_cb_threshold = -1;
     t->timer_cb_threshold = -1;
     t->rank_speed_lo = -FX(1) / 2;
@@ -1261,7 +1271,8 @@ void enemies_update(void)
         for (j = 0; j < e->orbit_count; j++)    /* UpdateOrbitEffects */
             if (e->orbit[j])
                 effect_orbit_follow(e->orbit[j], e->pos[0], e->pos[1], e->orbit_radius);
-        e->phase_timer++;
+        if (!gm_time_stopped)
+            e->phase_timer++;
     }
     if (enemy_count > enemy_high_water) {
         enemy_high_water = enemy_count;
