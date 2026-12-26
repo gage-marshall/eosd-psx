@@ -36,3 +36,4 @@ end = int(m.group(1), 16) + int(m.group(2), 16) if m else 0
 if end > 0x801F0000:        # the stack comes down from 0x801FFF00: past 2 MB, clearing bss wraps onto the kernel
     sys.exit("build: the program ends at %#x: less than 64 KB left for the stack" % end)
 ' || { rm -f "$O_PORT/$NAME.exe"; exit 1; }
+python3 "$R/tools/icache.py" "$O_PORT/$NAME.out"         # hot loops sharing I-cache lines with their callees: a warning

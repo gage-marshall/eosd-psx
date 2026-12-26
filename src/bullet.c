@@ -990,29 +990,8 @@ void bullets_draw(void)
     int i, npk, pass;
     static PackCtx pc;
     Bullet *b;
-    Laser *l = lasers;
-    s32 cx, cy, mid, k;
 
-    for (i = 0; i < MAX_ENEMY_LASERS; i++, l++) {
-        if (!l->used)
-            continue;
-        fx_sincosmul(&cx, &cy, l->angle, FX(1));
-        mid = (l->end - l->start) / 2 + l->start;
-        l->vm.pos[0] = fxmul(cx, mid) + l->x + REGION_X;
-        l->vm.pos[1] = fxmul(cy, mid) + l->y + REGION_Y;
-        anm_draw_2d_rotated(&l->vm);
-        if (l->start < FX(16) || l->speed == 0) {
-            l->glow.pos[0] = fxmul(cx, l->start) + l->x + REGION_X;
-            l->glow.pos[1] = fxmul(cy, l->start) + l->y + REGION_Y;
-            l->glow.color = l->vm.color | 0xFF000000;
-            l->glow.flags |= VM_COLOR_ADD;
-            k = fxmul(l->max_width / 10, fxdiv(FX(16) - l->start, FX(16)));
-            if (k < 0)
-                k = l->max_width / 10;
-            l->glow.sx = l->glow.sy = k;
-            anm_draw_2d_rotated(&l->glow);
-        }
-    }
+    lasers_draw();                              /* effect.c, beside the quad writer it calls */
 
     /* the four layers in one walk of the pool, then each layer in pool order */
     bullet_stats[3] = bullet_stats[4] = bullet_stats[5] = 0;

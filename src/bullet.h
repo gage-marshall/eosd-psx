@@ -86,6 +86,7 @@ typedef struct {
 } Laser;
 
 extern Laser lasers[MAX_ENEMY_LASERS];
+void lasers_draw(void);                         /* effect.c */
 extern Bullet bullets[MAX_ENEMY_BULLETS];
 extern int bullet_count;
 

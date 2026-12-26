@@ -3,6 +3,7 @@
 #include "effect.h"
 #include "anm.h"
 #include "fx.h"
+#include "bullet.h"
 
 #define REGION_X    region_x    /* the game region's place: gm.c, moved by the screen shake */
 #define REGION_Y    region_y
@@ -162,6 +163,48 @@ static void attract(EffectState *s, int frames)
     s->y = fxmul(r, s->dy) + s->oy;
 }
 
+#define INS_TIME(p)     (*(s16 *)(p))     /* as anm.c's */
+
+/* The per-frame sprite loops and what they call, together: anm_run_quick, effects_update, effects_draw,
+   the quad writer (anm_quads_*) and lasers_draw. The I-cache is 4 KB and direct-mapped: a loop and the
+   function it calls every time must not fall on the same lines, and code within 4 KB of each other never
+   does. (Moved apart, the effect update cost 75 lines a frame in Stage 6 instead of 53.)
+
+   anm_run's frame for the common idle case, exactly: nothing due, no interrupt, no scale or move to
+   interpolate, and a fade (if any) that changes alpha alone (the other channels, equal at both ends,
+   come out unchanged from anm_run's per-channel sum). Returns 0 when it doesn't apply, for anm_run. */
+int anm_run_quick(AnmVm *vm)
+{
+    u8 *ins = vm->ip;
+    s32 f;
+    int c0, c;
+
+    if (!ins || vm->interrupt || INS_TIME(ins) <= vm->time || vm->dscale > 0 || vm->dpos)
+        return 0;
+    if (vm->dcolor > 0 && (vm->color0 ^ vm->color1) & 0x00FFFFFF)
+        return 0;
+    vm->rot[0] += vm->rotvel[0];
+    vm->rot[1] += vm->rotvel[1];
+    vm->rot[2] += vm->rotvel[2];
+    vm->sy += vm->sfy;
+    vm->sx += vm->sfx;
+    if (vm->dcolor > 0) {
+        vm->tcolor++;
+        f = vm->tcolor >= vm->dcolor ? 65536 : (vm->tcolor << 16) / vm->dcolor;
+        c0 = (int)(vm->color0 >> 24);
+        c = c0 + ((((int)(vm->color1 >> 24) - c0) * f) >> 16);
+        if (c < 0)
+            c = 0;
+        if (c > 255)
+            c = 255;
+        vm->color = (vm->color0 & 0x00FFFFFF) | (u32)c << 24;
+        if (vm->tcolor >= vm->dcolor)
+            vm->dcolor = 0;
+    }
+    vm->time++;
+    return 1;
+}
+
 void effects_update(void)
 {
     Effect *e = effects;
@@ -209,94 +252,168 @@ void effects_update(void)
     }
 }
 
-/* The commonest effect, an unrotated scaled additive sprite (sparks, glows), straight into one open run of
-   the list rather than through anm_draw_2d's general path: the same quad, word for word (its corners as
-   anm_draw_2d works them, its colour scaled by alpha as emit's additive case, the additive CLUT). The
-   quad's own page word sets the GPU's page, so anm_page follows it. Anything else closes the run and goes
-   the long way, keeping the pool's order. */
-#define RND(v)  (((v) + 0x8000) >> 16)
-#define QXY(x, y)   ((u32)(y) << 16 | ((u32)(x) & 0xFFFF))
-
-static u32 *bp, *bfirst, *blast;
-
-static void run_close(void)
-{
-    if (bp)
-        prim_close(bfirst, blast, bp);
-    bp = 0;
-}
-
-static int draw_quick(AnmVm *vm)
-{
-    AnmSprite *s = vm->sprite;
-    u32 c = vm->color, a = c >> 24, r, g, b, page, *p;
-    s32 w2, h2, left, top;
-    int x0, y0, x1, y1, u0, v0, u1, v1;
-
-    if (!s || !c || vm->rot[2] || (vm->sx == FX(1) && vm->sy == FX(1)) ||
-        (vm->flags & (VM_VISIBLE | VM_VISIBLE_OVR | VM_ADDITIVE | VM_COLOR_ADD | VM_ANCHOR_LEFT | VM_ANCHOR_TOP))
-        != (VM_VISIBLE | VM_VISIBLE_OVR | VM_ADDITIVE))
-        return 0;
-    w2 = s->pw * vm->sx;
-    h2 = s->ph * vm->sy;
-    left = vm->pos[0] - (w2 >> 1);
-    top = vm->pos[1] - (h2 >> 1);
-    x0 = RND(left) >> 1;
-    y0 = RND(top) >> 1;
-    x1 = RND(left + w2) >> 1;
-    y1 = RND(top + h2) >> 1;
-    if ((c & 0x00FFFFFF) == 0x00FFFFFF)
-        r = g = b = (a * 65535) >> 17;              /* 255 * 257: the same sum, once */
-    else {
-        r = ((c >> 16 & 255) * a * 257) >> 17;
-        g = ((c >> 8 & 255) * a * 257) >> 17;
-        b = ((c & 255) * a * 257) >> 17;
-    }
-    page = s->tpage | 1 << 5;
-    u0 = s->u, v0 = s->v, u1 = s->u + s->w, v1 = s->v + s->h;
-    if (u1 > 255)
-        u1 = 255;
-    if (v1 > 255)
-        v1 = 255;
-    blast = bp;
-    *bp = 9u << 24 | ((u32)(bp + 10) & 0x00FFFFFF);
-    p = bp + 1;
-    bp += 10;
-    p[0] = 0x2E000000 | b << 16 | g << 8 | r;
-    p[1] = QXY(x0, y0);
-    p[2] = (u32)(u16)(s->clut + 64) << 16 | v0 << 8 | u0;
-    p[3] = QXY(x1, y0);
-    p[4] = page << 16 | v0 << 8 | u1;
-    p[5] = QXY(x0, y1);
-    p[6] = v1 << 8 | u0;
-    p[7] = QXY(x1, y1);
-    p[8] = v1 << 8 | u1;
-    anm_page = page;
-    return 1;
-}
-
+/* the additive ones (sparks, glows: most of them) straight into one list run, anything else the long way,
+   the pool's order kept */
 void effects_draw(void)
 {
     Effect *e = effects;
-    int i, n = effect_count;
+    int i, n = effect_count, open = 0;
 
-    bp = 0;
     for (i = 0; i < MAX_EFFECTS; i++, e++) {
         if (!e->s.used)
             continue;
         e->vm.pos[0] = e->s.x + REGION_X;
         e->vm.pos[1] = e->s.y + REGION_Y;
-        if (!bp && n > 0) {
-            bfirst = bp = prim_open(n * 10 + 4);
-            blast = 0;
+        if (!open && n > 0) {
+            anm_quads_begin(n);
+            open = 1;
         }
         n--;
-        if (bp && draw_quick(&e->vm))
+        if (anm_quads_add(&e->vm))
             continue;
-        run_close();
+        anm_quads_end();
+        open = 0;
         anm_draw_2d_rotated(&e->vm);
     }
-    run_close();
+    anm_quads_end();
+}
+
+/* Additive sprites straight into one open run of the list (anm_quads_begin, _add, _end): the quad
+   anm_draw_2d_rotated draws for a scaled or turned one, word for word (corners, colour scaled by alpha,
+   the additive or tinted CLUT), without its calls. Each quad sets its own page, so anm_page follows.
+   _add returns 0 for anything else (unscaled and unturned: a rectangle; anchored; not additive), and
+   for a full run: the caller ends the run, draws it the long way, and begins again. */
+#define RND(v)  (((v) + 0x8000) >> 16)
+#define QXY(x, y)   ((u32)(y) << 16 | ((u32)(x) & 0xFFFF))
+
+static u32 *qp, *qfirst, *qlast, *qend;
+
+void anm_quads_begin(int n)
+{
+    qfirst = qp = prim_open(n * 10 + 4);
+    qlast = 0;
+    qend = qp ? qp + n * 10 : 0;
+}
+
+void anm_quads_end(void)
+{
+    if (qp)
+        prim_close(qfirst, qlast, qp);
+    qp = 0;
+}
+
+int anm_quads_add(AnmVm *vm)
+{
+    AnmSprite *s = vm->sprite;
+    u32 c = vm->color, a = c >> 24, r, g, b, page, *p;
+    s32 w2, h2, left, top, x, y, hw, hh, sn, cs;
+    int xy[8], i, u1, v1;
+    u16 clut;
+
+    if (!qp || qp + 10 > qend || !s || !c ||
+        (vm->flags & (VM_VISIBLE | VM_VISIBLE_OVR | VM_ADDITIVE | VM_ANCHOR_LEFT | VM_ANCHOR_TOP))
+        != (VM_VISIBLE | VM_VISIBLE_OVR | VM_ADDITIVE))
+        return 0;
+    if (vm->rot[2]) {                               /* anm_draw_2d_rotated's corners */
+        x = RND(vm->pos[0]) * 8;
+        y = RND(vm->pos[1]) * 8;
+        hw = RND((s->pw * vm->sx) >> 1) * 8;
+        hh = RND((s->ph * vm->sy) >> 1) * 8;
+        sn = isin14(vm->rot[2]);
+        cs = icos14(vm->rot[2]);
+        for (i = 0; i < 4; i++) {
+            w2 = i & 1 ? hw : -hw;
+            h2 = i & 2 ? hh : -hh;
+            xy[2 * i] = (int)((((w2 * cs + h2 * sn) >> 14) + x + 8) >> 4);
+            xy[2 * i + 1] = (int)((((h2 * cs - w2 * sn) >> 14) + y + 8) >> 4);
+        }
+    } else {                                        /* anm_draw_2d's */
+        if (vm->sx == FX(1) && vm->sy == FX(1))
+            return 0;
+        w2 = s->pw * vm->sx;
+        h2 = s->ph * vm->sy;
+        left = vm->pos[0] - (w2 >> 1);
+        top = vm->pos[1] - (h2 >> 1);
+        xy[0] = xy[4] = RND(left) >> 1;
+        xy[1] = xy[3] = RND(top) >> 1;
+        xy[2] = xy[6] = RND(left + w2) >> 1;
+        xy[5] = xy[7] = RND(top + h2) >> 1;
+    }
+    if (vm->flags & VM_COLOR_ADD) {                 /* emit's additive case */
+        clut = anm_tint(s, 1, c & 0xFFFFFF);
+        r = g = b = (a * 65535) >> 17;
+    } else {
+        clut = (u16)(s->clut + 64);
+        if ((c & 0x00FFFFFF) == 0x00FFFFFF)
+            r = g = b = (a * 65535) >> 17;          /* 255 * 257, once */
+        else {
+            r = ((c >> 16 & 255) * a * 257) >> 17;
+            g = ((c >> 8 & 255) * a * 257) >> 17;
+            b = ((c & 255) * a * 257) >> 17;
+        }
+    }
+    page = s->tpage | 1 << 5;
+    u1 = s->u + s->w;
+    v1 = s->v + s->h;
+    if (u1 > 255)
+        u1 = 255;
+    if (v1 > 255)
+        v1 = 255;
+    p = qp;
+    *p = 9u << 24 | ((u32)(p + 10) & 0x00FFFFFF);
+    p[1] = 0x2E000000 | b << 16 | g << 8 | r;
+    p[2] = QXY(xy[0], xy[1]);
+    p[3] = (u32)clut << 16 | s->v << 8 | s->u;
+    p[4] = QXY(xy[2], xy[3]);
+    p[5] = page << 16 | s->v << 8 | u1;
+    p[6] = QXY(xy[4], xy[5]);
+    p[7] = v1 << 8 | s->u;
+    p[8] = QXY(xy[6], xy[7]);
+    p[9] = v1 << 8 | u1;
+    qlast = p;
+    qp = p + 10;
+    anm_page = page;
+    return 1;
+}
+
+/* the enemies' lasers: body, then glow; bullets_draw calls it first */
+void lasers_draw(void)
+{
+    Laser *l = lasers;
+    s32 cx, cy, mid, k;
+    int i;
+
+    /* body then glow, each laser; additive, so mostly straight into one list run (anm_quads_add) */
+    anm_quads_begin(2 * MAX_ENEMY_LASERS);
+    for (i = 0; i < MAX_ENEMY_LASERS; i++, l++) {
+        if (!l->used)
+            continue;
+        fx_sincosmul(&cx, &cy, l->angle, FX(1));
+        mid = (l->end - l->start) / 2 + l->start;
+        l->vm.pos[0] = fxmul(cx, mid) + l->x + REGION_X;
+        l->vm.pos[1] = fxmul(cy, mid) + l->y + REGION_Y;
+        if (!anm_quads_add(&l->vm)) {
+            anm_quads_end();
+            anm_draw_2d_rotated(&l->vm);
+            anm_quads_begin(2 * (MAX_ENEMY_LASERS - i));
+        }
+        if (l->start < FX(16) || l->speed == 0) {
+            l->glow.pos[0] = fxmul(cx, l->start) + l->x + REGION_X;
+            l->glow.pos[1] = fxmul(cy, l->start) + l->y + REGION_Y;
+            l->glow.color = l->vm.color | 0xFF000000;
+            l->glow.flags |= VM_COLOR_ADD;
+            k = fxmul(l->max_width / 10, fxdiv(FX(16) - l->start, FX(16)));
+            if (k < 0)
+                k = l->max_width / 10;
+            l->glow.sx = l->glow.sy = k;
+            if (!anm_quads_add(&l->glow)) {
+                anm_quads_end();
+                anm_draw_2d_rotated(&l->glow);
+                anm_quads_begin(2 * (MAX_ENEMY_LASERS - i));
+            }
+        }
+    }
+    anm_quads_end();
 }
 
 void effects_debug(void)

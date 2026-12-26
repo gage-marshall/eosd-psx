@@ -80,7 +80,11 @@ void anm_backdrop_view(int top);                /* a tall backdrop's top row sho
 void anm_set_script(AnmVm *vm, int script_id);  /* SetNewScript: position cleared, run from the start */
 void anm_execute(AnmVm *vm, u8 *script);        /* SetAndExecuteScript */
 int anm_run(AnmVm *vm);                         /* one frame of the script: 1 running, 0 stopped */
-int anm_run_quick(AnmVm *vm);            /* anm_run's idle frame, exact; 0: not this case, run anm_run */
+int anm_run_quick(AnmVm *vm);
+u16 anm_tint(AnmSprite *s, int variant, u32 rgb);  /* the CLUT of s's colours plus rgb (the colour-add op) */
+void anm_quads_begin(int n);                    /* additive quads straight into one list run, room for n */
+int anm_quads_add(AnmVm *vm);                   /* 1 drawn; 0 not this kind or no room: end, draw, begin */
+void anm_quads_end(void);            /* anm_run's idle frame, exact; 0: not this case, run anm_run */
 int anm_set_sprite(AnmVm *vm, int sprite_id);
 #define anm_should_draw(vm) ((vm)->sprite != 0)
 

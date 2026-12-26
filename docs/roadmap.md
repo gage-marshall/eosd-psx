@@ -307,7 +307,22 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
   items: update 178 lines to 102, draw 152 to 79; frames lost to Patchouli's first timeout, 33 to 4.
 - **Copying a vm is dear.** 172 bytes through uncached memory with the write buffer full: about 610 cycles,
   measured, against 480 for restarting its script (`anm_set_script`), which leaves the same state when the
-  script's first frame draws no random numbers (no bullet or item script does). Bullets now restart theirs.
+  script's first frame draws no random numbers (no bullet or item script does). Items restart theirs;
+  bullet spawns copy the template after all, because a spawn runs deep inside an enemy's script and the
+  restart's three extra call frames took the scratchpad stack within 116 bytes of its end in Stage 6.
+- **The I-cache decides as much as the code.** It is 4 KB and direct-mapped: a loop and a function it calls
+  every pass, at addresses equal modulo 4 KB, evict each other on every call. A change in `anm.c` that only
+  moved code took the effect update from 53 lines a frame to 75. The hot sprite loops and their callees
+  (`anm_run_quick`, `effects_update`, `effects_draw`, the quad writer `anm_quads_*`, `lasers_draw`) now sit
+  together in `effect.c`, under 3 KB; `tools/icache.py`, run after each link, warns when a listed pair
+  shares lines.
+- **Remilia's first card** (Stage 6): bat sparks fill the 256-slot effect pool, and up to 48 lasers each
+  draw a body and a glow. `anm_run_quick` does a sprite script's idle frame (nothing due; the per-frame
+  steps; an alpha-only fade) without `anm_run`; additive sprites, scaled or turned, are written straight
+  into one list run, word for word as `emit` would. Frames 6750-7150 on Normal: effect update 73 lines to
+  53, effect draw 72 to 47, bullet draw (lasers included) 70 to 53; frames 0-7160 lost 260 to 17, and
+  0-9000 694 to 30. `run_ecl`'s frame went from 272 bytes to 184 (the laser and
+  enemy-creation instructions' locals moved out).
 - Measuring: `padscript.py --window=A-B` averages each part of the frame over frames A to B, and counts
   which path each bullet took (C, the packer, flares) in the window and in the worst frame.
 
