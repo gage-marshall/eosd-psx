@@ -60,8 +60,7 @@ static int play_from(int lba)
 void music_init(void)
 {
     static char name[] = "MUSIC0.XA;1";
-    u8 r[16];
-    int n, k, size, nr;
+    int n, k, size;
 
     ready = 0;
     n = host_load("music.bin", table, sizeof table);
@@ -73,8 +72,10 @@ void music_init(void)
     if (ntracks > 17)
         ntracks = 17;
     tracks = (Track *)(table + 2);
-    cd_command(C_GETSTAT, 0, 0, r, &nr);        /* clears the shell-open latch */
-    cd_command(C_GETSTAT, 0, 0, r, &nr);
+    if (cd_init()) {                            /* the drive, starting again after the reset */
+        printf("music: no disc in the drive: silence\n");
+        return;
+    }
     for (k = 1; k <= 3; k++) {
         name[5] = (char)('0' + k);
         if (cd_find(name, &file_lba[k], &size)) {
