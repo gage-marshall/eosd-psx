@@ -10,6 +10,7 @@
  */
 #include <stdio.h>
 #include "types.h"
+#include "fs.h"
 #include "host.h"
 #include "anm.h"
 #include "input.h"
@@ -273,7 +274,7 @@ int result_open(int from_game)
         vms[i].pos[0] = vms[i].pos[1] = 0;
         vms[i].offset[0] = vms[i].offset[1] = 0;
     }
-    got = host_load("msg/result.txb", rtext, MENU_BUF_SIZE);
+    got = fs_load("msg/result.txb", rtext, MENU_BUF_SIZE);
     text_lines = got >= 8 && rtext[0] == 0x30425854 ? (int)rtext[1] : 0;     /* 'TXB0' */
     if (!text_lines)
         printf("result: no text (%d): run tools/convert.py with --thcrap\n", got);

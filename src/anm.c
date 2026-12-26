@@ -11,6 +11,7 @@
  * Alpha: a sprite drawn normally is opaque at alpha 192 and up, at 50% (its fade CLUT) from 64, and not
  * drawn below that; additive sprites scale their vertex colour by alpha, which is exact.
  */
+#include "fs.h"
 #include "anm.h"
 #include "rng.h"
 
@@ -194,7 +195,7 @@ int anm_load(char *name, int id_offset)
 
     path(file, "anm/", name, ".spt");
     upload_flush();                     /* text lines staged in loadbuf's tail */
-    n = host_load(file, loadbuf, LOADBUF);
+    n = fs_load(file, loadbuf, LOADBUF);
     if (n < 48 || loadbuf[0] != 0x31545053 || U16AT(loadbuf, 4) != 2) {   /* 'SPT1', version 2 */
         printf("anm: can't load %s (%d)\n", file, n);
         return -1;
@@ -318,26 +319,26 @@ int anm_load_backdrop(char *name)
 
     path(file, "bd/", name, ".bd");
     upload_flush();
-    fd = host_open(file, HOST_READ);
-    n = fd < 0 ? -1 : host_read(fd, loadbuf, 8);
+    fd = fs_open(file);
+    n = fd < 0 ? -1 : fs_read(fd, loadbuf, 8);
     h = U16AT(loadbuf, 6);
     extra = h - 240;
     if (n != 8 || loadbuf[0] != 0x31444B42 || U16AT(loadbuf, 4) != 320 || extra < 0 ||
         640 * extra > LOADBUF - 448 * 4 * 8) {
         printf("anm: can't load %s (%d)\n", file, n);       /* 'BKD1', 320 wide, 240 to 473 high */
         if (fd >= 0)
-            host_close(fd);
+            fs_close(fd);
         return -1;
     }
-    host_seek(fd, 8 + 640 * extra, HOST_SET);               /* the bottom 240 rows, shown first */
-    n = host_read(fd, loadbuf, 640 * 240);
+    fs_seek(fd, 8 + 640 * extra);               /* the bottom 240 rows, shown first */
+    n = fs_read(fd, loadbuf, 640 * 240);
     if (n == 640 * 240)
         bd_rows(extra, 240, loadbuf);
     if (extra) {                                            /* the rows above, kept */
-        host_seek(fd, 8, HOST_SET);
-        n = host_read(fd, loadbuf, 640 * extra) == 640 * extra ? n : -1;
+        fs_seek(fd, 8);
+        n = fs_read(fd, loadbuf, 640 * extra) == 640 * extra ? n : -1;
     }
-    host_close(fd);
+    fs_close(fd);
     bd_h = h;
     bd_loaded = bd_view = extra;
     if (n != 640 * 240) {

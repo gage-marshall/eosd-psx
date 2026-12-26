@@ -195,6 +195,8 @@ static void spawn_bullets(Player *p, int timer)
     }
 }
 
+#include "anmquick.h"     /* its own copy, beside the loop that calls it */
+
 static void update_bullets(Player *p)
 {
     int i;

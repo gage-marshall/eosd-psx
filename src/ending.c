@@ -10,6 +10,7 @@
  * for its colour, at (448, 256 + k). The script and its bank borrow the dialogue's buffers.
  */
 #include "types.h"
+#include "fs.h"
 #include "anm.h"
 #include "input.h"
 #include "music.h"
@@ -67,14 +68,14 @@ static int load(char *name)
     int n;
 
     path(file, name, ".es");
-    n = host_load(file, script, MSG_FILE_MAX - 1);
+    n = fs_load(file, script, MSG_FILE_MAX - 1);
     if (n < 2) {
         printf("ending: can't load %s (%d)\n", file, n);
         return -1;
     }
     script[n] = 0;
     path(file, name, ".txb");
-    n = host_load(file, bank, MSG_BANK_MAX);
+    n = fs_load(file, bank, MSG_BANK_MAX);
     bank_lines = n >= 8 && bank[0] == 0x30425854 ? (int)bank[1] : 0;       /* 'TXB0' */
     ip = script;
     long_delay = 8;

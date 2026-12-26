@@ -1,5 +1,6 @@
 /* Dialogue scripts: see msg.h. From the decomp's Gui.cpp (MsgRead, RunMsg, MsgWait, IsMsgActive). */
 #include <stdio.h>
+#include "fs.h"
 #include "msg.h"
 #include "input.h"
 #include "host.h"
@@ -127,12 +128,12 @@ int msg_load(int stage, int chara)
     name[7] = tname[7] = (char)('0' + stage);
     current = -1;
     loaded = 0;
-    n = host_load(name, file, sizeof file);
+    n = fs_load(name, file, sizeof file);
     if (n < 8) {
         printf("msg: can't load %s (%d)\n", name, n);
         return -1;
     }
-    n = host_load(tname, bank, sizeof bank);
+    n = fs_load(tname, bank, sizeof bank);
     bank_lines = n >= 8 && bank[0] == 0x30425854 ? (int)bank[1] : 0;     /* 'TXB0' */
     if (!bank_lines)
         printf("msg: no text in %s (%d)\n", tname, n);

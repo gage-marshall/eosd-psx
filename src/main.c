@@ -4,6 +4,7 @@
  */
 #include "sound.h"
 #include "types.h"
+#include "fs.h"
 #include "anm.h"
 #include "input.h"
 #include "title.h"
@@ -60,6 +61,7 @@ int main(void)
     gpu_init();
     canary_set();
     gpu_pipeline(1);            /* the GPU draws a frame while the CPU makes the next */
+    fs_init();                  /* the board's host if it serves, else EOSD.DAT on the disc */
     input_init();
     anm_init();
     sound_init();

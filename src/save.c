@@ -8,6 +8,7 @@
  */
 #include <stdio.h>
 #include "types.h"
+#include "fs.h"
 #include "host.h"
 #include "pad.h"
 #include "save.h"
@@ -122,7 +123,7 @@ static int load(void)
 
 void save_init(void)
 {
-    have_icon = host_load("saveicon.bin", icon, sizeof icon) == (int)sizeof icon;
+    have_icon = fs_load("saveicon.bin", icon, sizeof icon) == (int)sizeof icon;
     save_card = load();
     if (save_card) {
         printf("save: %s: the defaults\n", save_card == -1 ? "no card in slot 1" :

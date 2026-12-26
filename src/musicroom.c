@@ -9,6 +9,7 @@
  */
 #include <stdio.h>
 #include "types.h"
+#include "fs.h"
 #include "host.h"
 #include "anm.h"
 #include "input.h"
@@ -113,7 +114,7 @@ static void choose(int n)           /* the comment of song n (0-based) */
 
     name[8] = (char)('0' + (n + 1) / 10);
     name[9] = (char)('0' + (n + 1) % 10);
-    got = host_load(name, cmt, CMT_MAX);
+    got = fs_load(name, cmt, CMT_MAX);
     cmt_lines = got >= 8 && cmt[0] == 0x30425854 ? (int)cmt[1] : 0;    /* 'TXB0' */
     for (k = 0; k < DESC; k++)
         fill_slot(ROWS + k, cmt, cmt_lines, k);
@@ -127,7 +128,7 @@ int musicroom_open(void)
     if (anm_load_backdrop("music") || anm_load("ascii", 0) || anm_load("music00", MUSIC00))
         return -1;
     anm_set_script(&main_vm, MUSIC00);
-    got = host_load("msg/mtitles.txb", titles, TITLES_MAX);
+    got = fs_load("msg/mtitles.txb", titles, TITLES_MAX);
     title_lines = got >= 8 && titles[0] == 0x30425854 ? (int)titles[1] : 0;
     if (!title_lines)
         printf("musicroom: no titles (%d): run tools/convert.py with --thcrap\n", got);

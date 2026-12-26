@@ -30,19 +30,22 @@ def main():
                          env=dict(os.environ, NEWSCC_TIME='0')).stdout
     syms = sorted((int(p[0], 16), p[2]) for p in (l.split() for l in out.splitlines())
                   if len(p) >= 3 and p[1] in 'tT')
-    span = {}
+    spans = {}                          # name -> its (start, end)s: a static function may be in several files
     for i, (a, n) in enumerate(syms[:-1]):
-        span[n] = (a, syms[i + 1][0])
-    def lines(n):                       # cache index -> the memory line there
-        a, e = span[n]
+        spans.setdefault(n, []).append((a, syms[i + 1][0]))
+    span = dict((n, v[0]) for n, v in spans.items())
+    def lines(se):                      # cache index -> the memory line there
+        a, e = se
         return dict(((x >> 4) & 255, x >> 4) for x in range(a & ~15, e, 16))
     bad = 0
     for loop, callee in PAIRS:
         if loop not in span or callee not in span:
             continue
-        if span[loop][1] - span[loop][0] + span[callee][1] - span[callee][0] > 4096 - 32:
+        lp = span[loop]
+        cp = min(spans[callee], key=lambda se: abs(se[0] - lp[0]))     # the copy nearest the loop
+        if lp[1] - lp[0] + cp[1] - cp[0] > 4096 - 32:
             continue                    # too big together to keep apart
-        l, c = lines(loop), lines(callee)
+        l, c = lines(lp), lines(cp)
         shared = [k for k in l if k in c and l[k] != c[k]]     # the same line of memory is no clash
         if shared:
             bad += 1

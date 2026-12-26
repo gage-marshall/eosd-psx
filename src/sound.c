@@ -1,6 +1,7 @@
 /* Sound effects: see sound.h. */
 #include <stdio.h>
 #include "types.h"
+#include "fs.h"
 #include "spu.h"
 #include "host.h"
 #include "sound.h"
@@ -74,20 +75,20 @@ int sound_init(void)
         owner[i] = -1;
     queued = 0;
     ready = 1;
-    fd = host_open("sfx.bin", HOST_READ);
+    fd = fs_open("sfx.bin");
     if (fd < 0) {
         printf("sound: no sfx.bin; silent\n");
         return -1;
     }
-    if (host_read(fd, buf, 256) != 256 || head[0] != 0x30584653 || head[1] != FILES) {   /* 'SFX0' */
+    if (fs_read(fd, buf, 256) != 256 || head[0] != 0x30584653 || head[1] != FILES) {   /* 'SFX0' */
         printf("sound: sfx.bin is not a bank of %d\n", FILES);
-        host_close(fd);
+        fs_close(fd);
         return -1;
     }
     for (i = 0; i < FILES; i++)
         addr[i] = BANK_ADDR + head[2 + i * 2];
     at = BANK_ADDR;
-    while ((n = host_read(fd, buf, sizeof buf)) > 0) {
+    while ((n = fs_read(fd, buf, sizeof buf)) > 0) {
         n = (n + 63) & ~63;
         if (at + n > 0x80000) {
             printf("sound: the bank is too big for SPU RAM\n");
@@ -96,7 +97,7 @@ int sound_init(void)
         spu_upload(at, buf, n);
         at += n;
     }
-    host_close(fd);
+    fs_close(fd);
     printf("sound: %d bytes in SPU RAM\n", (int)(at - BANK_ADDR));
     return 0;
 }

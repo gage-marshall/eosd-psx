@@ -9,6 +9,7 @@
  */
 #include <stdio.h>
 #include "types.h"
+#include "fs.h"
 #include "anm.h"
 #include "gm.h"
 #include "host.h"
@@ -104,7 +105,7 @@ int banner_load(int stage)
     int n, k;
 
     name[9] = (char)('0' + stage);
-    n = host_load(name, bank, sizeof bank);
+    n = fs_load(name, bank, sizeof bank);
     bank_lines = n >= 8 && bank[0] == 0x30425854 ? (int)bank[1] : 0;     /* 'TXB0' */
     if (!bank_lines)
         printf("banner: no names in %s (%d)\n", name, n);

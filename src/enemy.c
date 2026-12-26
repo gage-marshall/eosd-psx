@@ -3,6 +3,7 @@
  * fixed-point scripts tools/ecl.py writes. In the scripts, a float word is 16.16 or VAR | n for
  * variable n; an integer word is a number or the PC's id (-10000 - n) of variable n.
  */
+#include "fs.h"
 #include "sound.h"
 #include "enemy.h"
 #include "msg.h"
@@ -1132,7 +1133,7 @@ int enemies_init(int stage)
         anm_load(name, OFFSET_ENEMY);   /* stgNenm2, where the stage has one: its ids follow on */
     copy(name, "ecl/ecldata0.ecs");
     name[11] = (char)('0' + stage);
-    n = host_load(name, ecl, ECL_MAX);
+    n = fs_load(name, ecl, ECL_MAX);
     if (n < 16) {
         printf("enemy: can't load %s (%d)\n", name, n);
         return -1;

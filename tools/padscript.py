@@ -11,6 +11,8 @@ Test flags, written to gen/test/flags.bin beside it (and removed with it):
     --invincible    the player starts invincible, as the pause code makes her
     --ending        a game clears stage 6 at once, on to its ending (not Practice Start)
     --window=A-B    the profile at the end also averages frames A to B (gen/test/window.bin)
+    --disc          the game's files come from EOSD.DAT on the disc in the drive, not the host (fs.c): a
+                    disc build tested with the monitor's screenshots and this pad script
 """
 import os
 import struct
@@ -36,6 +38,9 @@ for arg in sys.argv[1:]:
         continue
     if arg == '--ending':
         flags |= 4
+        continue
+    if arg == '--disc':
+        flags |= 8
         continue
     frame, _, names = arg.partition(':')
     bits = 0

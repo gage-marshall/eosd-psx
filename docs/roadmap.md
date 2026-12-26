@@ -340,8 +340,19 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
   which path each bullet took (C, the packer, flares) in the window and in the worst frame.
 
 ### 8. The disc
-- `build.sh disc GAME_DIR`: converts the player's copy, builds the EXE and the XA, and writes a BIN/CUE with
-  ice-fairy's `mkdisc.py`. Built locally only; never distributed.
+- **Done, tested in PCSX-Redux:** `tools/disc.py` writes `build/disc/eosd.bin`/`.cue` (about 29 minutes,
+  131,600 sectors) with ice-fairy's `mkdisc.py`: SYSTEM.CNF, EOSD.EXE, EOSD.DAT and MUSIC1-3.XA. Built
+  locally only, from the player's copy; never distributed.
+- `tools/pack.py` packs `gen/` (less `gen/test/`) into EOSD.DAT: an index of (FNV-1a hash of the path,
+  first sector, size), each file on whole sectors of its own; 175 files, 6.1 MB.
+- `src/fs.c` is every load's way in (`fs_load`, `fs_open`/`fs_read`/`fs_seek`): the host over the board
+  while one serves, else the disc. Whole sectors go by DMA straight into place, pieces through a one-sector
+  buffer. A read while music plays pauses the XA stream and starts it again where it was (`music_hold`,
+  `music_release`): a gap of a second or so, at loads. The music's Pause now waits for its second answer:
+  a read sent before it took that INT2 for its own and came back short.
+- `padscript.py --disc` makes the files come from the disc in the drive although the host serves: a disc
+  build tested with the monitor's pad scripts and screenshots, on the console or in Redux.
+- Still to check on the console: a burned disc booted by itself, and the music's resume after a read.
 
 ## Upstream, in ice-fairy
 

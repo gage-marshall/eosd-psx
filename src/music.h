@@ -9,6 +9,8 @@ void music_init(void);              /* gen/music.bin, and the disc's files: once
 void music_play(int track);         /* th06_NN: from its start (PlayAudio) */
 void music_stop(void);              /* StopAudio */
 void music_fade(int frames);        /* FadeOutMusic: down to silence, then stopped */
+void music_hold(void);              /* before a CD data read (fs.c): paused, its place kept */
+void music_release(void);           /* after one: on from that place */
 void music_update(void);            /* once a frame: the loop's seek back, the fade */
 extern int music_track;             /* playing, or 0 */
 

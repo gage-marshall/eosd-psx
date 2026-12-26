@@ -13,6 +13,7 @@
  */
 #include <stdio.h>
 #include "types.h"
+#include "fs.h"
 #include "anm.h"
 #include "host.h"
 #include "gte.h"
@@ -124,7 +125,7 @@ int stage_load(int stage)
     loaded = 0;
     name[8] = (char)('0' + stage);
     sheet[3] = (char)('0' + stage);
-    n = host_load(name, file, sizeof file);
+    n = fs_load(name, file, sizeof file);
     if (n < 28 || file[0] != 0x30425453) {     /* 'STB0' */
         printf("stage: no %s (%d)\n", name, n);
         return -1;

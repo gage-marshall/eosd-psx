@@ -9,7 +9,7 @@
  */
 #include <stdio.h>
 #include "types.h"
-#include "host.h"
+#include "fs.h"
 #include "cd.h"
 #include "music.h"
 #include "config.h"
@@ -45,6 +45,18 @@ static int command(int c, u8 *p, int np)
     return cd_command(c, p, np, r, &nr);
 }
 
+/* Pause, and its second answer (INT2, once stopped; XA sectors' INT1s may come first): a command sent
+   before it would take that INT2 for its own answer */
+static void pause_drive(void)
+{
+    static u8 r[16];
+    int nr = 0, f, n;
+
+    f = cd_command(C_PAUSE, 0, 0, r, &nr);
+    for (n = 0; n < 64 && f != 2 && f != 0 && f != 5; n++)
+        f = cd_next(r, &nr);
+}
+
 static int play_from(int lba)
 {
     u8 p[3];
@@ -64,7 +76,7 @@ void music_init(void)
     int n, k, size;
 
     ready = 0;
-    n = host_load("music.bin", table, sizeof table);
+    n = fs_load("music.bin", table, sizeof table);
     if (n < 8 || table[0] != 0x3053554D) {     /* 'MUS0' */
         printf("music: no gen/music.bin (%d): silence\n", n);
         return;
@@ -73,7 +85,7 @@ void music_init(void)
     if (ntracks > 17)
         ntracks = 17;
     tracks = (Track *)(table + 2);
-    if (cd_init()) {                            /* the drive, starting again after the reset */
+    if (!fs_on_disc() && cd_init()) {           /* the drive, starting again after the reset */
         printf("music: no disc in the drive: silence\n");
         return;
     }
@@ -89,10 +101,19 @@ void music_init(void)
     printf("music: the disc's files at %d, %d, %d\n", file_lba[1], file_lba[2], file_lba[3]);
 }
 
-void music_play(int n)
+/* 2x, XA ADPCM and the filter on track t's file and channel, then ReadS from lba */
+static int start_at(Track *t, int lba)
 {
     static u8 mode = 0xC8;                      /* 2x, XA ADPCM, XA filter */
     u8 filt[2];
+
+    filt[0] = 1;
+    filt[1] = (u8)t->channel;
+    return command(C_SETMODE, &mode, 1) != 3 || command(C_SETFILTER, filt, 2) != 3 || play_from(lba);
+}
+
+void music_play(int n)
+{
     Track *t;
 
     if (music_track)
@@ -106,10 +127,7 @@ void music_play(int n)
         return;
     SPU_CDVOL_L = VOLUME;
     SPU_CDVOL_R = VOLUME;
-    filt[0] = 1;
-    filt[1] = (u8)t->channel;
-    if (command(C_SETMODE, &mode, 1) != 3 || command(C_SETFILTER, filt, 2) != 3 ||
-        play_from(file_lba[t->file])) {
+    if (start_at(t, file_lba[t->file])) {
         printf("music: th06_%d did not start\n", n);
         return;
     }
@@ -121,9 +139,41 @@ void music_stop(void)
 {
     if (!ready)
         return;
-    command(C_PAUSE, 0, 0);
+    pause_drive();
     music_track = 0;
     fade_left = 0;
+}
+
+/* Around a CD data read (fs.c): where the music is, then paused; after, on from there. A gap of a
+   second or so while the drive seeks there and back. */
+static int held_lba = -1;
+
+static int where(void)
+{
+    static u8 r[16];
+    int nr = 0;
+
+    if (cd_command(C_GETLOCP, 0, 0, r, &nr) != 3 || nr < 8)
+        return -1;
+    return (unbcd(r[5]) * 60 + unbcd(r[6])) * 75 + unbcd(r[7]) - 150;
+}
+
+void music_hold(void)
+{
+    held_lba = -1;
+    if (!ready || !music_track)
+        return;
+    held_lba = where();
+    pause_drive();
+}
+
+void music_release(void)
+{
+    if (held_lba < 0 || !music_track)
+        return;
+    if (start_at(&tracks[music_track - 1], held_lba))
+        printf("music: th06_%d did not start again after a read\n", music_track);
+    held_lba = -1;
 }
 
 void music_fade(int frames)
@@ -135,9 +185,8 @@ void music_fade(int frames)
 
 void music_update(void)
 {
-    static u8 r[16];
     Track *t;
-    int nr = 0, lba, v;
+    int lba, v;
 
     if (!music_track)
         return;
@@ -154,9 +203,8 @@ void music_update(void)
     if (--check > 0)
         return;
     check = CHECK_EVERY;
-    if (cd_command(C_GETLOCP, 0, 0, r, &nr) != 3 || nr < 8)
+    if ((lba = where()) < 0)
         return;
-    lba = (unbcd(r[5]) * 60 + unbcd(r[6])) * 75 + unbcd(r[7]) - 150;
     t = &tracks[music_track - 1];
     if (lba >= file_lba[t->file] + 8 * (int)t->jump_from)
         play_from(file_lba[t->file] + 8 * (int)t->jump_to);     /* the loop again */

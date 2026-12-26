@@ -33,4 +33,21 @@ ln -s <newscc prefix> ice-fairy/build/newscc     # or export NEWSCC=<absolute pr
 ./build.sh                                        # build/eosd.exe
 ```
 
-Run it through the board with the psx MCP server's `psx_run`, or ice-fairy's tools.
+The game's data comes from your own copy, converted into `gen/` (ignored by git, never committed):
+
+```
+tools/unpack.py <the game's folder>                               # its archives -> game/
+tools/convert.py --thcrap <the game's folder>/thcrap              # game/ -> gen/, in English
+tools/music.py --bgm <the game's folder>/bgm                      # the music -> build/music/*.XA
+```
+
+During development, run it through the board with the psx MCP server's `psx_run` (files: `gen`): the game
+reads its files from the host. For a disc of your own:
+
+```
+tools/disc.py                                                     # build/disc/eosd.bin and .cue
+```
+
+The image holds the game's data, converted from your copy: it is for your own console and must not be
+shared. Booted from the disc, the game reads `EOSD.DAT` (gen/, packed by `tools/pack.py`) and plays the
+music from the XA files beside it.
