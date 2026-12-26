@@ -317,7 +317,8 @@ static int visible(Obj *o)
     s32 x0 = o->pos[0], y0 = o->pos[1], z0 = o->pos[2];
     s32 x1 = x0 + o->size[0], y1 = y0 + o->size[1], z1 = z0 + o->size[2];
     s32 top = 0, bottom = 0, k, n = o->size[2] ? 8 : 4, y;
-    u32 *v = vin;
+    u32 lv[18], lxy[9], lz[9];      /* on the stack: in the scratchpad, not uncached RAM */
+    u32 *v = lv;
 
     for (k = 0; k < n; k++) {
         v[0] = VXY(k & 1 ? x1 : x0, k & 2 ? y1 : y0);
@@ -326,11 +327,11 @@ static int visible(Obj *o)
     }
     for (; k % 3; k++, v += 2)
         v[0] = v[-2], v[1] = v[-1];
-    gte_rtpt(vin, sxy, sz, k);
+    gte_rtpt(lv, lxy, lz, k);
     for (k = 0; k < n; k++) {
-        if (sz[k] < NEAR_Z)
+        if (lz[k] < NEAR_Z)
             continue;
-        y = SY(sxy[k]);
+        y = SY(lxy[k]);
         if (y >= FIELD_TOP && y <= FIELD_BOTTOM)
             return 1;
         top |= y < FIELD_TOP;

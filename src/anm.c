@@ -1040,12 +1040,15 @@ void anm_corners(AnmVm *vm, AnmCorners *c)
     hh = RND((s->ph * vm->sy) >> 1) * 8;
     sn = isin14(vm->rot[2]);
     cs = icos14(vm->rot[2]);
-    for (i = 0; i < 4; i++) {
-        cx = i & 1 ? hw : -hw;
-        cy = i & 2 ? hh : -hh;
-        c->d[2 * i] = (s16)((cx * cs + cy * sn) >> 14);
-        c->d[2 * i + 1] = (s16)((cy * cs - cx * sn) >> 14);
-    }
+    cx = hw * cs, cy = hh * sn, sn = hw * sn, cs = hh * cs;    /* four products, not sixteen: the same sums */
+    c->d[0] = (s16)((-cx - cy) >> 14);
+    c->d[1] = (s16)((-cs + sn) >> 14);
+    c->d[2] = (s16)((cx - cy) >> 14);
+    c->d[3] = (s16)((-cs - sn) >> 14);
+    c->d[4] = (s16)((-cx + cy) >> 14);
+    c->d[5] = (s16)((cs + sn) >> 14);
+    c->d[6] = (s16)((cx + cy) >> 14);
+    c->d[7] = (s16)((cs - sn) >> 14);
 }
 
 /* A bullet's sprite as a quad from corners kept until it turns, scales or changes sprite. Two kinds come
@@ -1099,8 +1102,8 @@ int anm_draw_cached(AnmVm *vm, AnmCorners *c)
 int anm_draw_2d_rotated(AnmVm *vm)
 {
     AnmSprite *s = vm->sprite;
-    s32 x, y, hw, hh, sn, cs, cx, cy;
-    int xy[8], i;
+    s32 x, y, hw, hh, sn, cs, cx, cy, qc, qd;
+    int xy[8];
 
     if (vm->rot[2] == 0)
         return anm_draw_2d(vm);
@@ -1117,12 +1120,15 @@ int anm_draw_2d_rotated(AnmVm *vm)
         y += hh;
     sn = isin14(vm->rot[2]);
     cs = icos14(vm->rot[2]);
-    for (i = 0; i < 4; i++) {
-        cx = i & 1 ? hw : -hw;
-        cy = i & 2 ? hh : -hh;
-        xy[2 * i] = (int)((((cx * cs + cy * sn) >> 14) + x + 8) >> 4);
-        xy[2 * i + 1] = (int)((((cy * cs - cx * sn) >> 14) + y + 8) >> 4);
-    }
+    cx = hw * cs, cy = hh * sn, qc = hh * cs, qd = hw * sn;    /* four products, not sixteen: the same sums */
+    xy[0] = (int)((((-cx - cy) >> 14) + x + 8) >> 4);
+    xy[1] = (int)((((-qc + qd) >> 14) + y + 8) >> 4);
+    xy[2] = (int)((((cx - cy) >> 14) + x + 8) >> 4);
+    xy[3] = (int)((((-qc - qd) >> 14) + y + 8) >> 4);
+    xy[4] = (int)((((-cx + cy) >> 14) + x + 8) >> 4);
+    xy[5] = (int)((((qc + qd) >> 14) + y + 8) >> 4);
+    xy[6] = (int)((((cx + cy) >> 14) + x + 8) >> 4);
+    xy[7] = (int)((((qc - qd) >> 14) + y + 8) >> 4);
     emit(vm, 1, xy);
     return 0;
 }

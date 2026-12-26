@@ -273,7 +273,7 @@ int anm_quads_add(AnmVm *vm)
 {
     AnmSprite *s = vm->sprite;
     u32 c = vm->color, a = c >> 24, r, g, b, page, *p;
-    s32 w2, h2, left, top, x, y, hw, hh, sn, cs;
+    s32 w2, h2, left, top, x, y, hw, hh, sn, cs, qa, qb, qc, qd;
     int xy[8], i, u1, v1;
     u16 clut;
 
@@ -288,12 +288,15 @@ int anm_quads_add(AnmVm *vm)
         hh = RND((s->ph * vm->sy) >> 1) * 8;
         sn = isin14(vm->rot[2]);
         cs = icos14(vm->rot[2]);
-        for (i = 0; i < 4; i++) {
-            w2 = i & 1 ? hw : -hw;
-            h2 = i & 2 ? hh : -hh;
-            xy[2 * i] = (int)((((w2 * cs + h2 * sn) >> 14) + x + 8) >> 4);
-            xy[2 * i + 1] = (int)((((h2 * cs - w2 * sn) >> 14) + y + 8) >> 4);
-        }
+        qa = hw * cs, qb = hh * sn, qc = hh * cs, qd = hw * sn;   /* four products, not sixteen: the same sums */
+        xy[0] = (int)((((-qa - qb) >> 14) + x + 8) >> 4);
+        xy[1] = (int)((((-qc + qd) >> 14) + y + 8) >> 4);
+        xy[2] = (int)((((qa - qb) >> 14) + x + 8) >> 4);
+        xy[3] = (int)((((-qc - qd) >> 14) + y + 8) >> 4);
+        xy[4] = (int)((((-qa + qb) >> 14) + x + 8) >> 4);
+        xy[5] = (int)((((qc + qd) >> 14) + y + 8) >> 4);
+        xy[6] = (int)((((qa + qb) >> 14) + x + 8) >> 4);
+        xy[7] = (int)((((qc - qd) >> 14) + y + 8) >> 4);
     } else {                                        /* anm_draw_2d's */
         if (vm->sx == FX(1) && vm->sy == FX(1))
             return 0;

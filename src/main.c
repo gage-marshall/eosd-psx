@@ -52,7 +52,7 @@ static void canary_check(char *where)
 
 int main(void)
 {
-    static u32 lost_at[64];
+    static u32 lost_at[128];          /* by 250 frames: 32000 frames, Extra's whole length */
     int i;
     u32 worst_cpu = 0, worst_gpu = 0, frames_played = 0, frames_slow = 0, frames_lost = 0;
     u32 list_peak = 0, list_peak_at = 0;
@@ -140,14 +140,14 @@ int main(void)
                 frames_slow++;
                 frames_lost += (frame_flip_lines + 131) / 263 - 1;
                 game_lost += (frame_flip_lines + 131) / 263 - 1;
-                if (input_frame / 250 < 64)
+                if (input_frame / 250 < 128)
                     lost_at[input_frame / 250] += (frame_flip_lines + 131) / 263 - 1;
             }
         }
     }
     if (playing)
         game_debug();
-    for (i = 0; i < 64; i++)
+    for (i = 0; i < 128; i++)
         if (lost_at[i])
             printf("  frames %d-%d: %d lost\n", i * 250, i * 250 + 249, (int)lost_at[i]);
     printf("eosd: %d frames played, %d slow, %d TV frames lost to slowdown\n", (int)frames_played,

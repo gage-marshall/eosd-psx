@@ -333,6 +333,13 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
   sent every one through `anm_run`'s full frame. `anm_run_quick` now does that interpolation as `anm_run`
   does (`anmquick.h`, a static copy beside each caller: effects, player shots, bullets). Stage 5 Normal,
   frames 0-2900: 71 TV frames lost to 49; the frames at Stage 5's 2900 and Stage 6's 7160 pixel-identical.
+- **Turned sprites' corners** take four products instead of sixteen (hw cos, hh sin, hh cos, hw sin, then
+  sums with signs: the same integers), in `anm_corners`, `anm_draw_2d_rotated` and `anm_quads_add`; the
+  background's per-copy cull keeps its corner arrays on the (scratchpad) stack. Stage 6 Normal, frames
+  0-7160: 28 TV frames lost to 20; Stage 5, 0-2900: 49 to 47; both reference frames pixel-identical.
+- **Extra** (Normal, 0-17000, measured before those two): 491 TV frames lost, about 300 of them in
+  16000-16500 under Flandre, where the effect pool sits full of dim sparks (255: 54 lines to update, 48 to
+  draw), 377 bullets (126 lines) and the background (62): about 360 lines of 263.
 - **Memory.** The SDK's GPU list was 256 KB (two pipelined halves); the busiest frame measured used 7,300
   words. `build.sh` sets 80 KB halves (`SDK_CFLAGS=-DPK_WORDS=40960`): 96 KB back, the program now ending
   near 0x801D8000. `main.c` prints the list's high water after a test run.
