@@ -2,6 +2,7 @@
 #define TITLE_H
 
 #define TITLE_START 0
+#define TITLE_REPLAY 3                  /* the main menu's Replay: play back the last game (replay.c) */
 
 /* once a frame: -1, or once the main menu's exit has played, the item chosen (TITLE_START, ...),
    after which the title starts over on the next call */

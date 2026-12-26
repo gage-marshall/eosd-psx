@@ -280,7 +280,16 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
 ### 7. The whole game
 - All six stages and Extra, bosses and spell cards, continues, the ending, staff roll, results, music room,
   practice. High scores and unlocks on the memory card in place of `score.dat`.
-- Replays: maybe, as our own format (input logs replay deterministically in fixed point).
+- **Replays, in RAM (`src/replay.c`):** the last game, played back from the main menu's Replay (refused
+  with the cancel sound until a game has been played since power-on). A replay is the game's start (the
+  random numbers' state, difficulty, shot, practice stage, the lives and bombs options) and each frame of
+  play's buttons, as runs: 12,288 runs in 48 KB. Recorded in `game_update` after the pause and continue
+  menu, the pause button left out; the pause code's invincibility rides as bit 15. While recording, the
+  game sees the presses a playback will make (a button pressed during a pause counts on the first frame
+  after). A continue ends the recording, as on PC. Start on the pad stops a playback; nothing it does is
+  recorded as a result. Checked on the console: a Stage 1 game with moves, focus, a bomb and a pause,
+  quit from the pause menu, then replayed: 1,448 frames, score 127,130 and 1,728 random numbers, both
+  times. Not yet: keeping replays on the memory card.
 - **Done: Extra Start and the endings.** Extra unlocks when a shot type has cleared Normal or harder without
   a continue (the PC's rule), and starts the Extra stage with 2 lives, 3 bombs and no extends.
   Clearing stage 6 plays the shot type's ending (or the bad one, on Easy or after a continue), then the

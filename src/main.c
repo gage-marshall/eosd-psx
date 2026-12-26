@@ -4,6 +4,7 @@
  */
 #include "sound.h"
 #include "types.h"
+#include "replay.h"
 #include "fs.h"
 #include "anm.h"
 #include "input.h"
@@ -76,6 +77,7 @@ int main(void)
             canary_check("update");
             note_flush();                       /* its messages, printed on the main stack */
             if (game_restart >= 0) {        /* loads run here, off the scratchpad stack */
+                replay_record(game_difficulty, game_restart, game_practice, game_practice_stage);
                 game_init(game_restart);
                 game_restart = -1;
                 loaded = 1;
@@ -84,6 +86,13 @@ int main(void)
                 if (game_load_stage())
                     game_over = 1;
             }
+            if (game_over && replay_state == REPLAY_PLAY) {
+                replay_end();               /* a replay's end: back to the title, nothing recorded */
+                playing = 0;
+                title_return();
+                game_over = 0;
+            } else if (game_over)
+                replay_end();
             if (game_over == GAME_ENDING) {
                 playing = 0;
                 ending = 1;
@@ -102,12 +111,22 @@ int main(void)
                 ending = 0;
                 title_results();
             }
-        } else if (title_update() == TITLE_START) {
+        } else if ((i = title_update()) == TITLE_START) {
             game_difficulty = title_difficulty;
             game_practice = title_practice;
             game_practice_stage = title_stage;
+            replay_record(game_difficulty, title_shot, game_practice, game_practice_stage);
             playing = !game_init(title_shot);
             loaded = 1;
+        } else if (i == TITLE_REPLAY) {
+            int shot;
+
+            if (replay_play(&game_difficulty, &shot, &game_practice, &game_practice_stage)) {
+                playing = !game_init(shot);
+                loaded = 1;
+                if (!playing)
+                    replay_end();
+            }
         }
         sound_flush();                          /* the frame's sounds start together (PlaySounds) */
         music_update();

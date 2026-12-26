@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include "sound.h"
 #include "types.h"
+#include "replay.h"
 #include "anm.h"
 #include "input.h"
 #include "player.h"
@@ -256,6 +257,7 @@ static void retry_update(void)
     } else if (r == SMENU_CONTINUE) {
         retry_state = 0;
         continues_used++;
+        replay_abandon();               /* no replay of a continued game, as on PC */
         note("game: continue %d at frame %d\n", continues_used, (s32)input_frame, 0);
         game_score = gui_score = continues_used;
         next_increment = 0;
@@ -358,6 +360,13 @@ static void prof_frame(void)
 
 void game_update(void)
 {
+    if (replay_state == REPLAY_PLAY) {  /* the replay's buttons for the pad's; Start, or its end, stops it */
+        if (input_pad_pressed & PAD_START || player_out_of_lives || !replay_next()) {
+            player_out_of_lives = 0;
+            game_over = 1;
+            return;
+        }
+    }
     if (player_out_of_lives) {          /* the player's last life went: the continue menu */
         player_out_of_lives = 0;
         retry_state = 1;
@@ -378,6 +387,7 @@ void game_update(void)
         smenu_pause_open();
         return;
     }
+    replay_put();                       /* a frame of play: its buttons, while recording */
     if (msg_stage_end) {
         msg_stage_end = 0;
         if (game_practice) {            /* MSG_OPCODE_STAGE_END in practice: straight to the results */

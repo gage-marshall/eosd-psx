@@ -4,6 +4,7 @@
  * SHOT_SELECT. Start Game goes through the selects to a game; the other items play the menu's exit and
  * come back to the title, until the screens behind them are ported.
  */
+#include "replay.h"
 #include "sound.h"
 #include "title.h"
 #include "anm.h"
@@ -233,8 +234,8 @@ static void update_main_menu(void)      /* MainMenu::OnUpdateMainMenu */
     if (m.timer < 20)
         return;
     if (input_pressed & BTN_SELECTMENU) {
-        if (m.cursor == ITEM_EXTRA && !extra_unlocked) {
-            sound_play(SOUND_MENU_CANCEL);
+        if ((m.cursor == ITEM_EXTRA && !extra_unlocked) || (m.cursor == ITEM_REPLAY && !replay_ready)) {
+            sound_play(SOUND_MENU_CANCEL);  /* (Replay: no game played since the console started) */
             return;
         }
         sound_play(m.cursor == ITEM_QUIT ? SOUND_MENU_CANCEL : SOUND_MENU_SELECT);
