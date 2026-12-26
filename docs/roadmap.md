@@ -340,6 +340,12 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
 - **Extra** (Normal, 0-17000, measured before those two): 491 TV frames lost, about 300 of them in
   16000-16500 under Flandre, where the effect pool sits full of dim sparks (255: 54 lines to update, 48 to
   draw), 377 bullets (126 lines) and the background (62): about 360 lines of 263.
+- **Where it stands** (Normal, invincible, scripted, TV frames lost to slowdown): Stage 4 0-9000: 30.
+  Stage 5 0-9000: 108 (370 before this pass), the worst stretch 42 at 7750, where 280 bullets spawn in a
+  frame. Stage 6 0-7160: 20. Extra 0-9000: 12; 16000-16500 (Flandre): about 300, the effect pool full of
+  her dim sparks (see above). Left: the effects' loop by hand (an estimated 40 lines of the 100 over
+  there), or a smaller cap on the dim sparks alone (a visible thinning: the port's pool is already half
+  the PC's 512); the spawning bullets' draw; the background's projection.
 - **Memory.** The SDK's GPU list was 256 KB (two pipelined halves); the busiest frame measured used 7,300
   words. `build.sh` sets 80 KB halves (`SDK_CFLAGS=-DPK_WORDS=40960`): 96 KB back, the program now ending
   near 0x801D8000. `main.c` prints the list's high water after a test run.
