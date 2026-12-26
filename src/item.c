@@ -46,12 +46,14 @@ void items_init(void)
     item_count = 0;
 }
 
+static int pool_full;        /* a spawn found no free slot: the rest give up at once, until the next update */
+
 void item_spawn(s32 x, s32 y, int type, int state)
 {
     Item *it = &items[next_item];
     int i;
 
-    if (type < 0 || type > ITEM_STAR)
+    if (type < 0 || type > ITEM_STAR || pool_full)
         return;
     for (i = 0; i < MAX_ITEMS; i++) {
         next_item++;
@@ -84,6 +86,7 @@ void item_spawn(s32 x, s32 y, int type, int state)
         it->indicator_hidden = 1;
         return;
     }
+    pool_full = 1;
 }
 
 void items_magnet_all(void)
@@ -210,6 +213,8 @@ void items_update(void)
     Item *it = items;
     int i;
     s32 f;
+
+    pool_full = 0;
 
     item_count = 0;
     for (i = 0; i < MAX_ITEMS; i++, it++) {

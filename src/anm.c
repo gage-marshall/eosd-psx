@@ -28,7 +28,7 @@
 #define CLUT_ROWS   128
 #define TINT_ROWS   16
 
-#define LOADBUF     (160 * 1024)
+#define LOADBUF     (150 * 1024)            /* a backdrop's 240 rows exactly; sheets are 36 KB at most */
 #define ARENA       (192 * 1024)
 
 struct AnmSheet {
@@ -1074,6 +1074,8 @@ int anm_draw_cached(AnmVm *vm, AnmCorners *c)
         t0 = s->tex_rect;
         t1 = s->tex_q1;                             /* carries the texture page: normal blend */
     }
+    if (c->spr != s && c->spr && c->spr->pw == s->pw && c->spr->ph == s->ph)
+        c->spr = s;                                 /* the corners are its size's: still good */
     if (c->rot != vm->rot[2] || c->spr != s || c->sx != vm->sx || c->sy != vm->sy)
         anm_corners(vm, c);
     x = RND(vm->pos[0]) * 8 + 8;

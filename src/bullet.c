@@ -287,11 +287,78 @@ out:
         sound_play(s->sfx);
 }
 
+/* A clear starts every bullet's despawn effect together, and bullets of a type run the same script from
+   the same point in step: they share one animation, run once a frame, rather than each copying and running
+   its own (a 172-byte copy each, uncached). A group is for one type, begun in one update phase (dtick), and
+   joins nothing once it has run. Its bullets keep their own sprite (despawn_sprite). */
+#define DGROUPS     24
+typedef struct {
+    AnmVm vm;
+    u32 born, ran;              /* dtick when begun, and when last run */
+    s8 alive, type;
+} DGroup;
+static DGroup dgroups[DGROUPS];
+static AnmCorners dcorners[DGROUPS];
+static u32 dtick = 1;
+static int dlast = -1;
+
 static void start_despawn(Bullet *b)
 {
+    DGroup *g;
+    int k = dlast;
+
     b->state = BULLET_DESPAWNING;
+    if (k < 0 || dgroups[k].type != b->type || dgroups[k].born != dtick || dgroups[k].ran == dtick)
+        for (k = 0, g = dgroups; k < DGROUPS; k++, g++) {
+            if (g->alive && g->type == b->type && g->born == dtick && g->ran != dtick)
+                break;
+            /* free: ended before this update (its bullets all saw that), or left unrun for two updates
+               (every despawning bullet runs its group each update, so it has none: a reset dropped them) */
+            if (g->ran != dtick && (!g->alive || g->ran + 1 < dtick && g->born + 1 < dtick)) {
+                g->vm = templates[b->type][4];
+                g->born = dtick;
+                g->ran = 0;
+                g->alive = 1;
+                g->type = (s8)b->type;
+                dcorners[k].spr = 0;
+                break;
+            }
+        }
+    if (k < DGROUPS) {
+        dlast = k;
+        b->dg = (s8)k;
+        return;
+    }
+    b->dg = -1;                                         /* none free: its own, as before */
     b->vm = templates[b->type][4];
     anm_set_sprite(&b->vm, b->despawn_sprite);
+}
+
+/* a despawning bullet's step: 0 when its animation has ended */
+static int despawn_run(Bullet *b)
+{
+    DGroup *g;
+
+    if (b->dg < 0)
+        return anm_run(&b->vm);
+    g = &dgroups[b->dg];
+    if (g->ran != dtick) {
+        g->ran = dtick;
+        g->alive = (s8)(anm_run(&g->vm) != 0);
+    }
+    return g->alive;
+}
+
+/* the vm to draw a despawning bullet with: its group's, with its own sprite */
+static AnmVm *despawn_vm(Bullet *b)
+{
+    static AnmVm tmp;
+
+    if (b->dg < 0)
+        return &b->vm;
+    tmp = dgroups[b->dg].vm;
+    anm_set_sprite(&tmp, b->despawn_sprite);
+    return &tmp;
 }
 
 /* a cancelled laser's star items: one every 32 pixels along it */
@@ -608,6 +675,8 @@ static int fired(Bullet *b)
     return 0;
 }
 
+int bullet_stats[6];        /* this frame's C path: spawning, ex moves, despawning; drawn by C, plain, flares */
+
 void bullets_update(void)
 {
     int slow = player.bomb.active;
@@ -617,6 +686,9 @@ void bullets_update(void)
     static MoveCtx mc;
 
     bullet_count = 0;
+    dtick++;
+    dlast = -1;
+    bullet_stats[0] = bullet_stats[1] = bullet_stats[2] = 0;
     mc.hx0 = hx0;
     mc.hy0 = hy0;
     mc.hx1 = hx1;
@@ -631,6 +703,7 @@ void bullets_update(void)
         if (b->state == BULLET_INACTIVE)
             continue;
         bullet_count++;
+        bullet_stats[b->state == BULLET_FIRED ? 1 : b->state == BULLET_DESPAWNING ? 2 : 0]++;
         switch (b->state) {
         case BULLET_SPAWNING_FAST:
             b->x += b->vx / 2;
@@ -700,7 +773,7 @@ void bullets_update(void)
         case BULLET_DESPAWNING:
             b->x += b->vx / 2;
             b->y += b->vy / 2;
-            if (!anm_run(&b->vm)) {
+            if (!despawn_run(b)) {
                 b->state = BULLET_INACTIVE;
                 continue;
             }
@@ -715,7 +788,7 @@ void bullets_update(void)
 
 static void draw_one(Bullet *b)
 {
-    AnmVm *vm = &b->vm;
+    AnmVm *vm = b->state == BULLET_DESPAWNING ? despawn_vm(b) : &b->vm;
 
 
     vm->pos[0] = b->x + REGION_X;
@@ -864,6 +937,52 @@ static int draw_plain(Bullet *b)
     return 1;
 }
 
+/* a despawning bullet, into the open batch: its fading, growing quad, additive with its colour scaled by
+   alpha (as anm_draw_cached's VM_FAST_ALPHA), from its type's shared corners. 0 if it is not that kind */
+static int draw_despawn(Bullet *b)
+{
+    AnmVm *vm = b->dg >= 0 ? &dgroups[b->dg].vm : &b->vm;
+    AnmSprite *s = b->dg >= 0 ? anm_sprites[b->despawn_sprite] : vm->sprite;
+    AnmCorners *c = b->dg >= 0 ? &dcorners[b->dg] : &b->corners;
+    u32 *p, a = vm->color >> 24, t1;
+    s32 x, y, rot;
+
+    if (!s || a == 255 || (vm->color & 0xFFFFFF) != 0xFFFFFF || (vm->flags & (VM_VISIBLE | VM_VISIBLE_OVR |
+        VM_ADDITIVE | VM_COLOR_ADD | VM_ANCHOR_LEFT | VM_ANCHOR_TOP)) != (VM_VISIBLE | VM_VISIBLE_OVR))
+        return 0;
+    if (!a)
+        return 1;
+    rot = vm->autorotate ? (s32)fx_ba(FX_HALF_PI - b->angle) : vm->rot[2];
+    if (c->spr != s && c->spr && c->spr->pw == s->pw && c->spr->ph == s->ph)
+        c->spr = s;
+    if (c->rot != rot || c->spr != s || c->sx != vm->sx || c->sy != vm->sy) {
+        AnmSprite *ks = vm->sprite;             /* the shared vm lent this bullet's sprite and turn */
+        s32 kr = vm->rot[2];
+
+        vm->sprite = s;
+        vm->rot[2] = rot;
+        anm_corners(vm, c);
+        vm->sprite = ks;
+        vm->rot[2] = kr;
+    }
+    a = (a * 257) >> 9;                             /* x / 255 * 128 */
+    t1 = s->tex_q1 | 1 << 21;                       /* blend mode 1: B + F */
+    x = RND(b->x + REGION_X) * 8 + 8;
+    y = RND(b->y + REGION_Y) * 8 + 8;
+    p = NODE(9);
+    p[0] = 0x2E000000 | a << 16 | a << 8 | a;       /* textured quad, semi-transparent, modulated */
+    p[1] = (u32)((y + c->d[1]) >> 4) << 16 | ((u32)((x + c->d[0]) >> 4) & 0xFFFF);
+    p[2] = s->tex_rect + (64 << 16);                /* the additive CLUT */
+    p[3] = (u32)((y + c->d[3]) >> 4) << 16 | ((u32)((x + c->d[2]) >> 4) & 0xFFFF);
+    p[4] = t1;
+    p[5] = (u32)((y + c->d[5]) >> 4) << 16 | ((u32)((x + c->d[4]) >> 4) & 0xFFFF);
+    p[6] = s->tex_q2;
+    p[7] = (u32)((y + c->d[7]) >> 4) << 16 | ((u32)((x + c->d[6]) >> 4) & 0xFFFF);
+    p[8] = s->tex_q3;
+    anm_page = t1 >> 16;
+    return 1;
+}
+
 /* BulletManager_OnDraw: big bullets, then round small ones, then the other small ones, then pellets */
 void bullets_draw(void)
 {
@@ -895,6 +1014,7 @@ void bullets_draw(void)
     }
 
     /* the four layers in one walk of the pool, then each layer in pool order */
+    bullet_stats[3] = bullet_stats[4] = bullet_stats[5] = 0;
     for (pass = 0; pass < 4; pass++)
         layer_n[pass] = 0;
     for (i = 0, b = bullets; i < MAX_ENEMY_BULLETS; i++, b++) {
@@ -923,11 +1043,20 @@ void bullets_draw(void)
                     break;
             }
             b = layers[pass][i];
-            if (b->state == BULLET_FIRED && bp && draw_plain(b))
+            if (b->state == BULLET_FIRED && bp && draw_plain(b)) {
+                bullet_stats[4]++;
                 continue;
+            }
+            if (b->state == BULLET_DESPAWNING && bp && draw_despawn(b)) {
+                bullet_stats[4]++;
+                continue;
+            }
             batch_close();
-            if (b->state >= BULLET_SPAWNING_FAST && b->state <= BULLET_SPAWNING_SLOW && add_flare(b))
+            if (b->state >= BULLET_SPAWNING_FAST && b->state <= BULLET_SPAWNING_SLOW && add_flare(b)) {
+                bullet_stats[5]++;
                 continue;
+            }
+            bullet_stats[3]++;
             draw_one(b);
             batch_open(layer_n[pass] - i);
         }

@@ -65,6 +65,7 @@ typedef struct {
     u16 ex_flags, oob;
     s16 color;
     u8 state, type, height, grazed;
+    s8 dg;                      /* despawning: its shared animation (bullet.c's groups), or -1 for its own vm */
 } Bullet;
 
 #define MAX_ENEMY_LASERS    64

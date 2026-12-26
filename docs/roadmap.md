@@ -292,6 +292,16 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
 - The backdrop's VRAM is a 256-row ring at (320, 0): the staff roll's 320x390 picture shows its bottom 240
   rows first and uploads the rows above as it scrolls, from the load buffer. The fade dither moved to
   (320, 256) to make room.
+- **Performance pass, bullet clears.** A clear (spell card start, end or timeout) used to copy each bullet's
+  172-byte despawn animation (about 400 cycles a bullet, uncached) and run it per bullet: Flandre's first
+  card change on Extra took 816 lines. Bullets of a type cleared in the same update now share one
+  animation (`DGroup`, 24 of them, run once a frame, freed when it ends or when no bullet has run it for two
+  updates) and keep only their own sprite; they draw straight into the open batch (`draw_despawn`), additive
+  with their colour scaled by alpha. Same frame: 480 lines (the cancel 197 to 29, the bullet update 266 to
+  77). Spawning costs about 1,500 cycles a bullet (the template copy, divides, calls); not yet worth
+  hand-written code. Popup digits divide by multiplying; a full item pool stops scanning for the frame.
+- Measuring: `padscript.py --window=A-B` averages each part of the frame over frames A to B, and counts
+  which path each bullet took (C, the packer, flares) in the window and in the worst frame.
 
 ### 8. The disc
 - `build.sh disc GAME_DIR`: converts the player's copy, builds the EXE and the XA, and writes a BIN/CUE with

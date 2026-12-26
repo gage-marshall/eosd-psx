@@ -98,6 +98,7 @@ void hud_popup(s32 x, s32 y, s32 n, u32 color)
 {
     Popup *p = &popups[next_popup];
     int k = 0;
+    s32 q;
 
     if (++next_popup >= POPUPS)
         next_popup = 0;
@@ -105,8 +106,9 @@ void hud_popup(s32 x, s32 y, s32 n, u32 color)
         p->digits[k++] = POWER_UP;
     else
         while (n != 0 && k < 8) {
-            p->digits[k++] = (u8)(n % 10);
-            n /= 10;
+            q = n < 81920 ? (s32)(((u32)n * 52429u) >> 19) : n / 10;      /* n / 10: exact below 81920 */
+            p->digits[k++] = (u8)(n - q * 10);
+            n = q;
         }
     if (k == 0)
         p->digits[k++] = 0;

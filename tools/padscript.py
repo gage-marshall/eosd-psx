@@ -10,6 +10,7 @@ Test flags, written to gen/test/flags.bin beside it (and removed with it):
     --stages        every stage counts as cleared, so Practice Start offers them all
     --invincible    the player starts invincible, as the pause code makes her
     --ending        a game clears stage 6 at once, on to its ending (not Practice Start)
+    --window=A-B    the profile at the end also averages frames A to B (gen/test/window.bin)
 """
 import os
 import struct
@@ -22,12 +23,16 @@ PAD = {'select': 0x0001, 'start': 0x0008, 'up': 0x0010, 'right': 0x0020, 'down':
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'gen', 'test', 'pad.bin')
 steps = []
 flags = 0
+window = None
 for arg in sys.argv[1:]:
     if arg == '--stages':
         flags |= 1
         continue
     if arg == '--invincible':
         flags |= 2
+        continue
+    if arg.startswith('--window='):
+        window = [int(v) for v in arg[9:].split('-')]
         continue
     if arg == '--ending':
         flags |= 4
@@ -38,6 +43,9 @@ for arg in sys.argv[1:]:
         bits |= PAD[n]
     steps.append((int(frame), bits))
 fout = os.path.join(os.path.dirname(out), 'flags.bin')
+fwin = os.path.join(os.path.dirname(out), 'window.bin')
+if os.path.exists(fwin):
+    os.remove(fwin)
 if not steps:
     for f in (out, fout):
         if os.path.exists(f):
@@ -47,6 +55,9 @@ os.makedirs(os.path.dirname(out), exist_ok=True)
 with open(out, 'wb') as f:
     for frame, bits in sorted(steps):
         f.write(struct.pack('<HH', frame, bits))
+if window:
+    with open(fwin, 'wb') as f:
+        f.write(struct.pack('<II', *window))
 if flags:
     with open(fout, 'wb') as f:
         f.write(struct.pack('<I', flags))

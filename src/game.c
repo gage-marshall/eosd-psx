@@ -41,6 +41,7 @@
 
 static int stage = 1, paused, code_pos, shot_type, continues_used;
 int game_seen_ending;
+static u32 prof_win[2];         /* tools/padscript.py --window: the profile's averages over these frames */
 int game_completed;                 /* the last stage cleared: the score table's (C) */
 int game_practice, game_practice_stage;     /* Practice Start: one stage (0-based), then the results */
 s32 game_lost;                      /* TV frames lost to slowdown this game (main counts them) */
@@ -204,6 +205,8 @@ int game_init(int shot)
         if (hud_high_score < 1000000)
             hud_high_score = 1000000;
     }
+    if (host_load("test/window.bin", prof_win, 8) != 8)   /* tools/padscript.py --window */
+        prof_win[0] = prof_win[1] = 0;
     if (game_load_stage())
         return -1;
     if ((test_flags & 4) && !game_practice) {     /* a test: stage 6 cleared at once, on to the ending */
@@ -306,6 +309,9 @@ static void pause_update(void)
 #define T1_CNT  (*(volatile u32 *)0x1F801110)
 #define PROF(n) (prof_t[n] = T1_CNT)
 static u32 bg_sum, bg_quads, bg_frames;
+extern int bullet_stats[6];
+static int prof_bstats[6];
+static u32 prof_wsum[13], prof_wb[6], prof_wn;
 static u32 prof_t[13], prof_worst[13], prof_worst_total, prof_frame_no, prof_counts[4], gpu_worst, gpu_worst_frame, gpu_counts[3];
 
 static void prof_frame(void)
@@ -320,6 +326,15 @@ static void prof_frame(void)
         total += d[i];
     }
     bg_sum += d[6], bg_quads += (u32)stage_quads, bg_frames++;
+    if (input_frame >= prof_win[0] && input_frame < prof_win[1]) {
+        for (i = 1; i < 12; i++)
+            prof_wsum[i] += d[i];
+        for (i = 0; i < 6; i++)
+            prof_wb[i] += (u32)bullet_stats[i];
+        prof_wsum[0] += (u32)bullet_count;
+        prof_wsum[12] += (u32)effect_count;
+        prof_wn++;
+    }
     if (frame_gpu_lines > gpu_worst) {
         gpu_worst = frame_gpu_lines;            /* the previous frame's GPU time */
         gpu_worst_frame = input_frame - 1;
@@ -334,6 +349,8 @@ static void prof_frame(void)
         prof_counts[1] = effect_count;
         prof_counts[2] = item_count;
         prof_counts[3] = anm_tint_uploads;
+        for (i = 0; i < 6; i++)
+            prof_bstats[i] = bullet_stats[i];
         for (i = 1; i < 12; i++)
             prof_worst[i] = d[i];
     }
@@ -479,6 +496,20 @@ void game_debug(void)
     printf("  at frame %d with %d bullets, %d effects, %d items; worst GPU %d lines at frame %d (%d, %d, %d)\n",
            (int)prof_frame_no, (int)prof_counts[0], (int)prof_counts[1], (int)prof_counts[2], (int)gpu_worst,
            (int)gpu_worst_frame, (int)gpu_counts[0], (int)gpu_counts[1], (int)gpu_counts[2]);
+    if (prof_wn) {
+        printf("frames %d-%d, on average: %d bullets, %d effects; update player %d enemies %d effects %d items %d bullets %d\n",
+               (int)prof_win[0], (int)prof_win[1], (int)(prof_wsum[0] / prof_wn), (int)(prof_wsum[12] / prof_wn),
+               (int)(prof_wsum[1] / prof_wn), (int)(prof_wsum[2] / prof_wn), (int)(prof_wsum[3] / prof_wn),
+               (int)(prof_wsum[4] / prof_wn), (int)(prof_wsum[5] / prof_wn));
+        printf("  draw background %d enemies %d player %d effects %d items %d bullets %d\n", (int)(prof_wsum[6] / prof_wn),
+               (int)(prof_wsum[7] / prof_wn), (int)(prof_wsum[8] / prof_wn), (int)(prof_wsum[9] / prof_wn),
+               (int)(prof_wsum[10] / prof_wn), (int)(prof_wsum[11] / prof_wn));
+        printf("  bullets by C: %d spawning, %d ex moves, %d despawning; drawn by C %d, plain %d, flares %d\n",
+               (int)(prof_wb[0] / prof_wn), (int)(prof_wb[1] / prof_wn), (int)(prof_wb[2] / prof_wn),
+               (int)(prof_wb[3] / prof_wn), (int)(prof_wb[4] / prof_wn), (int)(prof_wb[5] / prof_wn));
+    }
+    printf("  bullets by C: %d spawning, %d ex moves, %d despawning; drawn by C %d, plain %d, flares %d\n",
+           prof_bstats[0], prof_bstats[1], prof_bstats[2], prof_bstats[3], prof_bstats[4], prof_bstats[5]);
     printf("  draw background %d (%d quads) enemies %d player %d effects %d items %d bullets %d\n", (int)prof_worst[6], stage_quads, (int)prof_worst[7],
            (int)prof_worst[8], (int)prof_worst[9], (int)prof_worst[10], (int)prof_worst[11]);
 
