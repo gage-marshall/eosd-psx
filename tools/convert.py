@@ -5,7 +5,8 @@
 
 Sprite sheets (every .anm) become gen/anm/NAME.spt; the 640x480 pictures (.jpg) become gen/bd/NAME.bd;
 the stage scripts (.ecl) become gen/ecl/NAME.ecs, in fixed point (tools/ecl.py); the dialogue scripts
-(msgN.dat) become gen/msg/msgN.msg, aligned (tools/msg.py).
+(msgN.dat) become gen/msg/msgN.msg, aligned (tools/msg.py). The sound effects become
+one SPU ADPCM bank, gen/sfx.bin (tools/sfx.py).
 Everything is at half scale (the PC's 640x480 becomes 320x240): docs/roadmap.md has the reasons.
 
 The output is derived from game data: gen/ is ignored by git. Never commit it.
@@ -61,6 +62,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import anm as anmlib
 import ecl
 import msg
+import sfx
 
 LEVEL_EDGES = (1 / 16, 0.25, 0.75)          # alpha level boundaries: none | faint | half | opaque
 GAP = 1
@@ -540,6 +542,9 @@ def main():
             print(f'{name}: {w}')
         open(os.path.join(a.out, 'msg', name + '.msg'), 'wb').write(data)
         print(f'{name:10} dialogue      {len(data):6} bytes')
+    if not want or 'sfx' in want:
+        n = sfx.build(a.game, os.path.join(a.out, 'sfx.bin'))
+        print(f'{"sfx":10} sounds        {n:6} bytes')
 
 
 if __name__ == '__main__':

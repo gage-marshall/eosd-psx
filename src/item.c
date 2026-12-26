@@ -1,4 +1,5 @@
 /* Items: ItemManager.cpp in fixed point. */
+#include "sound.h"
 #include "item.h"
 #include "anm.h"
 #include "fx.h"
@@ -110,6 +111,8 @@ static void full_power(void)
 
 static void power_up(int amount, int reset_index)
 {
+    int before;
+
     if (player_power >= MAX_POWER) {
         full_power_index += amount;
         if (full_power_index > 30)
@@ -119,10 +122,13 @@ static void power_up(int amount, int reset_index)
     }
     if (reset_index)
         full_power_index = 0;
+    before = power_level();
     player_power += amount;
     if (player_power >= MAX_POWER)
         full_power();
-    add_score(10);                      /* a level gained plays the power-up sound, with sounds */
+    add_score(10);
+    if (power_level() != before)        /* a level gained */
+        sound_play(SOUND_POWERUP);
 }
 
 static int grab(Item *it)               /* CalcItemBoxCollision */
@@ -169,10 +175,13 @@ static void collect(Item *it)
         if (player_lives < 8)
             player_lives++;
         subrank_up(200);
+        sound_play(SOUND_EXTEND);
         break;
     case ITEM_FULL_POWER:
-        if (player_power < MAX_POWER)
+        if (player_power < MAX_POWER) {
             full_power();
+            sound_play(SOUND_POWERUP);
+        }
         player_power = MAX_POWER;
         add_score(1000);
         break;
@@ -184,6 +193,7 @@ static void collect(Item *it)
 
 void items_update(void)
 {
+    int acquired = 0;
     Item *it = items;
     int i;
     s32 f;
@@ -224,11 +234,14 @@ void items_update(void)
         if (grab(it)) {
             collect(it);
             it->used = 0;
+            acquired = 1;
             continue;
         }
         it->timer++;
         anm_run(&it->vm);
     }
+    if (acquired)
+        sound_play(SOUND_ITEM_COLLECT);
 }
 
 void items_draw(void)

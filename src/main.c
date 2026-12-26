@@ -2,6 +2,7 @@
  * EoSD for the PlayStation: the main loop. The title screen and main menu; Start begins a game
  * (for now the player on an empty playfield, phase 3).
  */
+#include "sound.h"
 #include "types.h"
 #include "anm.h"
 #include "input.h"
@@ -57,6 +58,7 @@ int main(void)
     gpu_pipeline(1);            /* the GPU draws a frame while the CPU makes the next */
     input_init();
     anm_init();
+    sound_init();
     printf("eosd: up\n");
     for (;;) {
         if (input_poll())
@@ -77,6 +79,7 @@ int main(void)
             }
         } else if (title_update() == TITLE_START)
             playing = !game_init(REIMU_A);
+        sound_flush();                          /* the frame's sounds start together (PlaySounds) */
         frame_begin(RGB(0, 0, 0));
         anm_frame_begin();
         if (playing) {

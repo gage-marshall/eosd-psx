@@ -3,6 +3,7 @@
  * TITLE_SCREEN and MAIN_MENU. Choosing an item plays the menu's exit and comes back to the title, until
  * the screens behind it are ported.
  */
+#include "sound.h"
 #include "title.h"
 #include "anm.h"
 #include "input.h"
@@ -98,11 +99,13 @@ static int update_title_screen(void)    /* MainMenu::OnUpdateTitleScreen: 1 whil
 static int move_cursor(int n)           /* MoveCursor */
 {
     if (input_pressed & BTN_UP) {
+        sound_play(SOUND_MOVE_CURSOR);
         if (--m.cursor < 0)
             m.cursor = n - 1;
         return -1;
     }
     if (input_pressed & BTN_DOWN) {
+        sound_play(SOUND_MOVE_CURSOR);
         if (++m.cursor >= n)
             m.cursor = 0;
         return 1;
@@ -128,16 +131,21 @@ static void update_main_menu(void)      /* MainMenu::OnUpdateMainMenu */
     if (m.timer < 20)
         return;
     if (input_pressed & BTN_SELECTMENU) {
-        if (m.cursor == ITEM_EXTRA && !extra_unlocked)
+        if (m.cursor == ITEM_EXTRA && !extra_unlocked) {
+            sound_play(SOUND_MENU_CANCEL);
             return;
+        }
+        sound_play(m.cursor == ITEM_QUIT ? SOUND_MENU_CANCEL : SOUND_MENU_SELECT);
         for (i = 0; i < VMS; i++)
             m.vms[i].interrupt = 4;
         m.state = STATE_LEAVING;
         m.timer = 0;
         fade_out(60, 0x40, 0xFF);
     }
-    if (input_pressed & BTN_RETURNMENU)
+    if (input_pressed & BTN_RETURNMENU) {
         m.cursor = ITEM_QUIT;
+        sound_play(SOUND_MENU_CANCEL);
+    }
 }
 
 void title_return(void)

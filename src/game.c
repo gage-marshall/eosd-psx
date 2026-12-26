@@ -11,6 +11,7 @@
  * credits; a continue starts the score again at the number of continues used.
  */
 #include <stdio.h>
+#include "sound.h"
 #include "types.h"
 #include "anm.h"
 #include "input.h"
@@ -23,17 +24,15 @@
 #include "msg.h"
 #include "rng.h"
 #include "note.h"
-#include "spu.h"
 #include "game.h"
 
 #define FIELD_X 16
 #define FIELD_Y 8
 #define FIELD_W 192
 #define FIELD_H 224
-#define CHIME_ADDR  0x1000      /* SPU RAM, above the capture buffers */
 
 static char *shot_names[4] = {"Reimu A", "Reimu B", "Marisa A", "Marisa B"};
-static int stage = 1, paused, code_pos, sound_ready, shot_type, continues_used;
+static int stage = 1, paused, code_pos, shot_type, continues_used;
 static int retry_state, retry_timer;     /* the continue menu: RETRY_*, or 0 when it is closed */
 static s32 stage_score;                 /* the stage clear's bonus, for its screen */
 static int shake_timer, shake_dur, shake_from, shake_to;
@@ -48,8 +47,6 @@ static int clip_x = FIELD_X, clip_y = FIELD_Y, clip_w = FIELD_W, clip_h = FIELD_
 static u16 code[10] = {PAD_UP, PAD_UP, PAD_DOWN, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_LEFT, PAD_RIGHT,
                        PAD_CIRCLE, PAD_CROSS};
 
-extern unsigned long chime_adpcm[];
-extern unsigned long chime_bytes;
 
 int game_restart = -1, game_next_stage, game_over;
 
@@ -156,11 +153,6 @@ int game_load_stage(void)
 
 int game_init(int shot)
 {
-    if (!sound_ready) {
-        spu_init();
-        spu_upload(CHIME_ADDR, (u32 *)chime_adpcm, (u32)chime_bytes);
-        sound_ready = 1;
-    }
     gm_start(NORMAL);
     shot_type = shot;
     stage = 1;
@@ -270,7 +262,7 @@ static void pause_update(void)
         paused = 0;
         if (code_pos == 10) {
             player_invincible ^= 1;
-            spu_play(CHIME_ADDR, 0x800, 0x3000, 0);
+            sound_chime();
         }
         return;
     }

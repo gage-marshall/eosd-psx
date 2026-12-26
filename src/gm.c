@@ -1,4 +1,5 @@
 /* The game's running totals: see gm.h. */
+#include "sound.h"
 #include "gm.h"
 #include "fx.h"
 #include "player.h"
@@ -84,7 +85,8 @@ void gm_frame(void)
     if (lives_earned >= 0 && extra_lives[lives_earned] <= gui_score) {
         if (player_lives < MAX_LIVES) {
             player_lives++;
-            extend_flash = 120;     /* the sound comes with sounds */
+            extend_flash = 120;
+            sound_play(SOUND_EXTEND);
         }
         lives_earned++;
         subrank_up(200);

@@ -4,6 +4,7 @@
  * Player_OnUpdate, SpawnBullets and FireSingleBullet, UpdatePlayerBullets, the draws.
  */
 #include <stdio.h>
+#include "sound.h"
 #include "player.h"
 #include "msg.h"
 #include "input.h"
@@ -163,6 +164,8 @@ static int fire(Player *p, PlayerBullet *b, int idx, int timer)
     b->kind = e->kind;
     b->damage = (s16)e->damage;
     b->spawn = (s8)e->spawn;
+    if (e->sfx >= 0)
+        sound_play(e->sfx);
     return idx >= lv->n - 1;
 none:
     return idx >= lv->n - 1 ? -2 : -1;
@@ -514,6 +517,7 @@ void player_die(Player *p)
     effect_spawn(PARTICLE_SPARK_GREEN, p->x, p->y, 16, 0xFFFFFFFF);
     p->state = PLAYER_DEAD;
     p->state_timer = 0;
+    sound_play(SOUND_PICHUN);
     player_deaths++;
     p->laser_timer[0] = p->laser_timer[1] = 2;
 }
@@ -538,6 +542,7 @@ static void score_graze(Player *p, s32 x, s32 y)
     effect_spawn(PARTICLE_SPARK_SMALL, x, y, 1, 0xFFFFFFFF);
     add_score(500);
     subrank_up(6);
+    sound_play(SOUND_GRAZE);
 }
 
 int player_check_graze(s32 x, s32 y, s32 w, s32 h)

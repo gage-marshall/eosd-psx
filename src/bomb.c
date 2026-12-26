@@ -3,8 +3,9 @@
  * player's damage regions (which hurt enemies, in player_damage_to_enemy) and cancel regions (which
  * turn enemy bullets into star items, in the graze and collision checks), and keeps the player
  * invulnerable; its Draw darkens the playfield and draws the bomb's sprites.
- * Not yet: the bomb's name and portrait (the HUD), its sounds.
+ * Not yet: the bomb's name and portrait (the HUD).
  */
+#include "sound.h"
 #include "game.h"
 #include "gm.h"
 #include "player.h"
@@ -40,6 +41,7 @@ static void start(Player *p, s32 duration, s32 t)
     items_magnet_all();
     p->bomb.duration = duration;
     p->state_timer = t;
+    sound_play(SOUND_SPELLCARD);       /* ShowBombNamePortrait's: the name and portrait come with the HUD */
 }
 
 static int finished(Player *p)
@@ -76,6 +78,7 @@ static void reimu_a(Player *p)              /* Fantasy Seal */
             b->dealt[i] = 0;
             for (j = 0; j < 4; j++)
                 anm_set_script(&b->vms[i * 4 + j], SCRIPT_FANTASY_SEAL + j);
+            sound_play(SOUND_FANTASY_SEAL_START);
         }
     }
     p->state = PLAYER_INVULNERABLE;
@@ -116,6 +119,7 @@ static void reimu_a(Player *p)              /* Fantasy Seal */
                 p->damage[i].w = p->damage[i].h = FX(256);
                 p->damage[i].damage = 200;
                 p->cancel[i].w = p->cancel[i].h = FX(256);
+                sound_play(SOUND_FANTASY_SEAL_ATTACK);
                 game_shake(16, 8, 0);
             }
         } else if (++b->state[i] >= 30)
@@ -141,6 +145,7 @@ static void reimu_b(Player *p)              /* Evil-Sealing Circle */
         b->y[0] = b->y[2] = REGION_H / 2;
         b->x[1] = b->x[3] = REGION_W / 2;   /* and the two rows */
         b->y[1] = b->y[3] = p->y;
+        sound_play(SOUND_CHARGE_2);
         game_shake(60, 2, 6);
     } else {
         if (b->timer == 60)
@@ -175,6 +180,7 @@ static void marisa_a(Player *p)             /* Stardust Reverie */
             b->y[i] = p->y;
             fx_sincosmul(&b->vx[i], &b->vy[i], i * FX_2PI / 8, FX(2));
         }
+        sound_play(SOUND_CHARGE_2);
         game_shake(120, 4, 1);
     } else
         for (i = 0; i < 8; i++) {
@@ -201,6 +207,7 @@ static void marisa_b(Player *p)             /* Master Spark */
             b->x[i] = p->x;
             b->y[i] = p->y;
         }
+        sound_play(SOUND_MASTER_SPARK);
         p->bomb_slow = 1;
     } else {
         if (b->timer == 60)

@@ -3,6 +3,7 @@
  * fixed-point scripts tools/ecl.py writes. In the scripts, a float word is 16.16 or VAR | n for
  * variable n; an integer word is a number or the PC's id (-10000 - n) of variable n.
  */
+#include "sound.h"
 #include "enemy.h"
 #include "msg.h"
 #include "note.h"
@@ -34,7 +35,7 @@ static s32 tl_time;
 static int cur_stage;
 static Enemy *bosses[8];
 static int boss_present, spell_ticks, spell_capturing, spell_bomb_tick, random_spawn_index, random_table_index;
-static int spell_id, spell_seconds;
+static int spell_id, spell_seconds, last_seconds;
 static s32 spell_capture_score;
 
 /* g_OrbitEffectsColorWithTextureBlending: the orbiting lights' colours, by the script's number */
@@ -663,6 +664,7 @@ restart:
             spell_id = S16(a, 1);
             spell_capture_score = spell_score(spell_id);
             game_spell_bg(1);
+            sound_play(SOUND_SPELLCARD);   /* ShowSpellcard's: the name and portrait come with the HUD */
             bullets_despawn(0);
             reset_rank(e);
             break;
@@ -713,7 +715,9 @@ restart:
                 e->orbit_count++;
             }
             break;
-        case OP_EFFECT_SOUND:           /* sounds */
+        case OP_EFFECT_SOUND:
+            sound_play(I32(a, 0));
+            break;
         case OP_DEBUG_WATCH:
         case OP_STD_UNPAUSE:            /* the stage background */
         case OP_BOSS_SET_LIFE_COUNT:    /* the HUD */
@@ -1017,8 +1021,12 @@ static void life_callback(Enemy *e)
 
 static void timer_callback(Enemy *e)
 {
-    if (e->boss)
+    if (e->boss) {
         spell_seconds = (e->timer_cb_threshold - e->phase_timer) / 60;     /* the HUD's timer */
+        if (spell_seconds < 10 && spell_seconds != last_seconds)        /* the Gui's warning */
+            sound_play(SOUND_TIMER_WARNING);
+        last_seconds = spell_seconds;
+    }
     if (e->phase_timer >= e->timer_cb_threshold) {
         if (e->life_cb_threshold > 0) {
             e->life = e->life_cb_threshold;
@@ -1206,6 +1214,7 @@ void enemies_update(void)
                     e->life = 0;
                     break;
                 }
+                sound_play(i % 2 + SOUND_ENEMY_DIE);
                 effect_spawn(e->death_particle, e->pos[0], e->pos[1], 1, 0xFFFFFFFF);
                 effect_spawn(e->death_spark + PARTICLE_SPARK, e->pos[0], e->pos[1], 4, 0xFFFFFFFF);
                 if (e->death_sub >= 0) {
@@ -1219,6 +1228,7 @@ void enemies_update(void)
                 e->hit_delay--;
                 e->vm.flags &= ~VM_COLOR_ADD;
             } else if (before > e->life) {
+                sound_play(SOUND_ENEMY_HIT);
                 e->vm.flags |= VM_COLOR_ADD;
                 e->hit_delay = 4;
             } else

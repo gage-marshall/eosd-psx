@@ -184,6 +184,11 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
   one tile); the screen shake (the PC moves the game's viewport: here the region's origin moves by half
   that and the clip follows; the bullet packer takes the origin from its context, checked pixel for
   pixel).
+- **Sound effects, done:** the 26 WAVs become one SPU ADPCM bank (`tools/sfx.py`, 354 KB, in gen/),
+  uploaded in 16 KB pieces at start. `src/sound.c` keeps the PC's rules: 32 sounds, each its own
+  recording and volume (g_SoundEffects, centibels to linear), restarting itself on its own voice; at
+  most 3 distinct sounds queued a frame, started together at its end. Voices 0-22 are the sounds',
+  23 the cheat's chime. Not yet: the bosses' special moves' sounds (those moves aren't ported).
 - **Never call printf from the frame's code:** it runs on the scratchpad stack, and the BIOS printf deep
   in a script ran it into the expansion port (a crash, sp 0x1F7FFFD8). `note()` queues a message and
   the main loop prints it.

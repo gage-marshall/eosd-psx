@@ -2,6 +2,7 @@
  * Enemy bullets: BulletManager.cpp in fixed point. SpawnSingleBullet, SpawnBulletPattern, the
  * despawns, BulletManager_OnUpdate's bullet half and the bullet draws, in the PC's order of work.
  */
+#include "sound.h"
 #include "bullet.h"
 #include "fx.h"
 #include "player.h"
@@ -279,8 +280,10 @@ void bullets_spawn_pattern(Shooter *s)
     for (i1 = 0; i1 < s->count2; i1++)
         for (i2 = 0; i2 < s->count1; i2++)
             if (spawn_single(s, i2, i1, aim))
-                return;
-    /* EX_SPAWN_SOUND: sounds come with phase 6 */
+                goto out;
+out:
+    if (s->flags & EX_SPAWN_SOUND)
+        sound_play(s->sfx);
 }
 
 static void start_despawn(Bullet *b)
