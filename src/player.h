@@ -119,7 +119,7 @@ typedef struct {
 
 extern Player player;
 extern int player_power;        /* GameManager.currentPower, 0..128 */
-extern int player_lives, player_bombs, player_deaths, player_graze;
+extern int player_lives, player_bombs, player_deaths, player_graze, player_out_of_lives;
 extern int player_invincible;   /* the pause-menu code: hits do nothing */
 
 int player_init(int shot);      /* REIMU_A..MARISA_B; loads player00 or player01: 0, or -1 */

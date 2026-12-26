@@ -16,12 +16,13 @@
 #define MAX_POWER   128
 
 extern int difficulty, rank, subrank, min_rank, max_rank;
-extern s32 game_score;
-extern int full_power_index, point_items;
+extern s32 game_score, gui_score, next_increment;            /* the real score, and the shown one rolling up to it */
+extern int full_power_index, point_items, lives_earned, spells_captured, extend_flash;
 
 void gm_start(int diff);            /* a new game: rank and score as the PC's g_DifficultyInfo */
 void subrank_up(int amount);        /* IncreaseSubrank */
 void subrank_down(int amount);      /* DecreaseSubrank */
+void gm_frame(void);                /* the shown score's roll and the extends, once a frame */
 #define add_score(n)    (game_score += (n))
 
 #endif

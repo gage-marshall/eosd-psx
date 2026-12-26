@@ -63,9 +63,15 @@ int main(void)
         if (playing) {
             on_scratch(game_update);            /* the frame's C on a stack in the scratchpad */
             canary_check("update");
-            if (game_restart >= 0) {
+            if (game_restart >= 0) {        /* loads run here, off the scratchpad stack */
                 game_init(game_restart);
                 game_restart = -1;
+            } else if (game_next_stage && game_load_stage())
+                game_over = 1;
+            if (game_over) {
+                game_over = 0;
+                playing = 0;
+                title_return();
             }
         } else if (title_update() == TITLE_START)
             playing = !game_init(REIMU_A);

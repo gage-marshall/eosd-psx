@@ -4,6 +4,7 @@
  * Player_OnUpdate, SpawnBullets and FireSingleBullet, UpdatePlayerBullets, the draws.
  */
 #include "player.h"
+#include "msg.h"
 #include "input.h"
 #include "bullet.h"
 #include "fx.h"
@@ -23,7 +24,7 @@
 
 Player player;
 int player_power;
-int player_lives = 2, player_bombs = 3, player_deaths, player_graze, player_invincible;
+int player_lives = 2, player_bombs = 3, player_deaths, player_graze, player_invincible, player_out_of_lives;
 
 /* g_CharData, with the diagonal speeds as Player_AddedCallback works them out (linear / sqrt 2) */
 static s32 char_speed[4][4] = {
@@ -330,7 +331,7 @@ static void handle_inputs(Player *p)
     p->option_x[1] = p->x + ox;
     p->option_y[0] = p->option_y[1] = p->y + oy;
 
-    if ((input_held & BTN_SHOOT) && p->shot_timer < 0)
+    if ((input_held & BTN_SHOOT) && !msg_active() && p->shot_timer < 0)
         p->shot_timer = 0;
 }
 
@@ -344,7 +345,7 @@ void player_update(void)
         p->damage[i].w = p->cancel[i].w = 0;
     if (p->bomb.active)
         bomb_update(p);
-    else if (p->respawn_timer != 0 && player_bombs > 0 && (input_pressed & BTN_BOMB)) {
+    else if (!msg_active() && p->respawn_timer != 0 && player_bombs > 0 && (input_pressed & BTN_BOMB)) {
         /* a bomb; in the frames just after a hit (respawn_timer) it saves the life */
         player_bombs--;
         p->bomb.active = 1;
@@ -385,12 +386,13 @@ void player_update(void)
                 p->state_timer = 0;
                 p->vm.sx = p->vm.sy = FX(3);
                 anm_set_script(&p->vm, SCRIPT_PLAYER_IDLE);
-                if (player_lives > 0)
+                if (player_lives <= 0)
+                    player_out_of_lives = 1;    /* the continue menu: lives and bombs come from it */
+                else {
                     player_lives--;
-                else
-                    player_lives = 2;       /* no continue screen yet: a fresh set of lives */
-                player_bombs = 3;
-                goto spawning;
+                    player_bombs = 3;
+                    goto spawning;
+                }
             }
         }
     } else if (p->state == PLAYER_SPAWNING) {

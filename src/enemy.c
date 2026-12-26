@@ -4,6 +4,7 @@
  * variable n; an integer word is a number or the PC's id (-10000 - n) of variable n.
  */
 #include "enemy.h"
+#include "msg.h"
 #include "fx.h"
 #include "player.h"
 #include "rng.h"
@@ -28,8 +29,18 @@ static u8 **subs;
 static int sub_count;
 static u8 *timeline, *tl_ip;
 static s32 tl_time;
+static int cur_stage;
 static Enemy *bosses[8];
 static int boss_present, spell_ticks, spell_capturing, spell_bomb_tick, random_spawn_index, random_table_index;
+static int spell_id, spell_seconds;
+static s32 spell_capture_score;
+
+/* g_SpellcardScore (1.00 on): a card's capture score, by its number */
+static s32 spell_score(int id)
+{
+    return id < 7 ? 200000 : id < 14 ? 250000 : id < 32 ? 300000 : id < 40 ? 400000 : id < 46 ? 500000 :
+           id < 51 ? 600000 : 700000;
+}
 
 /* g_RandomItems: what every third enemy without an item of its own drops */
 static u8 random_items[32] = {
@@ -629,13 +640,20 @@ restart:
         case OP_SPELLCARD_START:        /* the name and its banner come with the HUD */
             spell_ticks = 1;
             spell_capturing = 1;
+            spell_id = S16(a, 1);
+            spell_capture_score = spell_score(spell_id);
             bullets_despawn(0);
             reset_rank(e);
             break;
         case OP_SPELLCARD_END:
             if (spell_ticks) {
-                if (spell_ticks == 1)
+                if (spell_ticks == 1) {
                     bullets_despawn_for_score(12800, 1);
+                    if (spell_capturing) {  /* captured: the score and a tenth more for each second left */
+                        add_score(spell_capture_score + spell_capture_score * spell_seconds / 10);
+                        spells_captured++;  /* the bonus's notice comes with the HUD */
+                    }
+                }
                 spell_ticks = 0;
             }
             break;
@@ -878,7 +896,7 @@ static void run_timeline(void)
 
     /* the rank creeps up as the stage goes on, faster with fewer lives in hand */
     i = (10 - player_lives) * 240;
-    if (tl_time > 0 && i > 0 && tl_time % i == 0)
+    if (!msg_active() && tl_time > 0 && i > 0 && tl_time % i == 0)
         subrank_up(100);
     while ((t = (s16 *)tl_ip)[0] >= 0) {
         if (tl_time == t[0]) {
@@ -920,8 +938,17 @@ static void run_timeline(void)
                     tl_time--;
                     return;
                 }
+            } else if (op == TL_MSG_READ) {
+                if (difficulty == EASY && cur_stage == 5 && t[1] == 1)
+                    msg_read(player.shot / 2 * 10 + 3);
+                else
+                    msg_read(player.shot / 2 * 10 + t[1]);
+            } else if (op == TL_MSG_WAIT) {
+                if (msg_wait()) {
+                    tl_time--;
+                    return;
+                }
             }
-            /* MSG_READ, MSG_WAIT: dialogue comes later, so it never waits */
         } else if (tl_time < t[0])
             break;
         tl_ip += t[3];
@@ -960,6 +987,8 @@ static void life_callback(Enemy *e)
 
 static void timer_callback(Enemy *e)
 {
+    if (e->boss)
+        spell_seconds = (e->timer_cb_threshold - e->phase_timer) / 60;     /* the HUD's timer */
     if (e->phase_timer >= e->timer_cb_threshold) {
         if (e->life_cb_threshold > 0) {
             e->life = e->life_cb_threshold;
@@ -1009,7 +1038,9 @@ int enemies_init(int stage)
     for (i = 0; i < 8; i++)
         bosses[i] = 0;
     boss_present = spell_ticks = spell_capturing = spell_bomb_tick = random_spawn_index = random_table_index = 0;
+    spell_id = spell_seconds = 0;
     enemy_high_water = 0;
+    cur_stage = stage;
     make_template();
     copy(name, "stg0enm");
     name[3] = (char)('0' + stage);

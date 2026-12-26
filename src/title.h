@@ -7,5 +7,6 @@
    after which the title starts over on the next call */
 int title_update(void);
 void title_draw(void);
+void title_return(void);            /* back from a game: the title loads its sprites again */
 
 #endif

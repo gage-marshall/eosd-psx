@@ -5,7 +5,12 @@
  *
  * Start pauses. While paused, up up down down left right left right circle cross, then start,
  * toggles invincibility (a chime as play resumes).
+ *
+ * The stage ends the PC's way: the dialogue after its boss shows the stage clear (and pays its bonus),
+ * then moves on. Losing the last life opens the continue menu (StageMenu::OnUpdateRetryMenu): three
+ * credits; a continue starts the score again at the number of continues used.
  */
+#include <stdio.h>
 #include "types.h"
 #include "anm.h"
 #include "input.h"
@@ -15,6 +20,7 @@
 #include "item.h"
 #include "effect.h"
 #include "gm.h"
+#include "msg.h"
 #include "spu.h"
 #include "game.h"
 
@@ -25,29 +31,38 @@
 #define CHIME_ADDR  0x1000      /* SPU RAM, above the capture buffers */
 
 static char *shot_names[4] = {"Reimu A", "Reimu B", "Marisa A", "Marisa B"};
-static int stage = 1, paused, code_pos, sound_ready;
+static int stage = 1, paused, code_pos, sound_ready, shot_type, continues_used;
+static int retry_state, retry_timer;     /* the continue menu: RETRY_*, or 0 when it is closed */
+static s32 stage_score;                 /* the stage clear's bonus, for its screen */
+
+#define MAX_CONTINUE_CREDITS    3
+#define RETRY_OPENING   1
+#define RETRY_YES       2
+#define RETRY_NO        3
+#define RETRY_CHOSE_YES 4
+#define RETRY_CHOSE_NO  5
 static u16 code[10] = {PAD_UP, PAD_UP, PAD_DOWN, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_LEFT, PAD_RIGHT,
                        PAD_CIRCLE, PAD_CROSS};
 
 extern unsigned long chime_adpcm[];
 extern unsigned long chime_bytes;
 
-int game_restart = -1;
+int game_restart = -1, game_next_stage, game_over;
 
-int game_init(int shot)
+/* a stage's files, keeping the player's lives, bombs, power and score (the PC's next stage) */
+int game_load_stage(void)
 {
     anm_unload_all();
     input_mode = INPUT_PLAY;
-    paused = 0;
-    if (!sound_ready) {
-        spu_init();
-        spu_upload(CHIME_ADDR, (u32 *)chime_adpcm, (u32)chime_bytes);
-        sound_ready = 1;
-    }
-    gm_start(NORMAL);
+    paused = retry_state = 0;
+    subrank = 0;
+    player_graze = 0;
+    point_items = 0;
+    msg_stage_finished = msg_stage_end = 0;
+    game_next_stage = game_over = 0;
     items_init();
     effects_init();
-    if (player_init(shot)) {
+    if (player_init(shot_type)) {
         printf("game: no player sprites\n");
         return -1;
     }
@@ -59,7 +74,112 @@ int game_init(int shot)
         printf("game: no stage %d\n", stage);
         return -1;
     }
+    if (msg_load(stage))
+        return -1;
     return 0;
+}
+
+int game_init(int shot)
+{
+    if (!sound_ready) {
+        spu_init();
+        spu_upload(CHIME_ADDR, (u32 *)chime_adpcm, (u32)chime_bytes);
+        sound_ready = 1;
+    }
+    gm_start(NORMAL);
+    shot_type = shot;
+    stage = 1;
+    continues_used = 0;
+    player_lives = 2;
+    player_bombs = 3;
+    player_power = 0;
+    return game_load_stage();
+}
+
+/* the stage clear's bonus (GuiImpl's finishedStage): the stage, graze and power, times point items */
+static void stage_clear(void)
+{
+    s32 n = stage * 1000 + player_graze * 10 + player_power * 100;
+
+    n *= point_items;
+    if (stage >= 6)
+        n += player_lives * 3000000 + player_bombs * 1000000;
+    if (difficulty == EASY)
+        n /= 2;
+    else if (difficulty == HARD)
+        n = n * 12 / 10;
+    else if (difficulty == LUNATIC)
+        n = n * 15 / 10;
+    else if (difficulty == EXTRA)
+        n *= 2;
+    n -= n % 10;
+    stage_score = n;
+    add_score(n);
+}
+
+/* the continue menu: OnUpdateRetryMenu. The game stands still while it shows. */
+static void retry_update(void)
+{
+    u16 p = input_pressed;
+
+    if (continues_used >= MAX_CONTINUE_CREDITS || difficulty >= EXTRA) {
+        gui_score = game_score;
+        game_over = 1;
+        return;
+    }
+    switch (retry_state) {
+    case RETRY_OPENING:
+        if (retry_timer <= 8)
+            break;
+        retry_state = RETRY_NO;         /* the cursor opens on No, as the PC */
+        retry_timer = 0;
+        /* fall through */
+    case RETRY_NO:
+        if (retry_timer >= 30) {
+            if (p & (BTN_UP | BTN_DOWN))
+                retry_state = RETRY_YES;
+            if (p & BTN_SHOOT) {
+                retry_state = RETRY_CHOSE_NO;
+                retry_timer = 0;
+            }
+        }
+        break;
+    case RETRY_YES:
+        if (retry_timer >= 4) {
+            if (p & (BTN_UP | BTN_DOWN))
+                retry_state = RETRY_NO;
+            if (p & BTN_SHOOT) {
+                retry_state = RETRY_CHOSE_YES;
+                retry_timer = 0;
+            }
+        }
+        break;
+    case RETRY_CHOSE_NO:
+        if (retry_timer >= 20) {
+            retry_state = 0;
+            gui_score = game_score;
+            game_over = 1;
+            return;
+        }
+        break;
+    case RETRY_CHOSE_YES:
+        if (retry_timer >= 30) {
+            retry_state = 0;
+            continues_used++;
+            printf("game: continue %d at frame %d\n", continues_used, (int)input_frame);
+            game_score = gui_score = continues_used;
+            next_increment = 0;
+            player_lives = 2;
+            player_bombs = 3;
+            player_graze = 0;
+            point_items = 0;
+            player_power = 0;
+            lives_earned = 0;
+            return;
+        }
+        break;
+    }
+    retry_timer++;
 }
 
 /* the pause screen: Start resumes; the code, entered while paused, toggles invincibility */
@@ -67,6 +187,10 @@ static void pause_update(void)
 {
     u16 p = input_pad_pressed;
 
+    if (p & PAD_SELECT) {               /* test control: the next shot type, from the start */
+        game_restart = (player.shot + 1) & 3;   /* main loads it, off the scratchpad stack */
+        return;
+    }
     if (p & PAD_START) {
         paused = 0;
         if (code_pos == 10) {
@@ -121,6 +245,16 @@ static void prof_frame(void)
 
 void game_update(void)
 {
+    if (player_out_of_lives) {          /* the player's last life went: the continue menu */
+        player_out_of_lives = 0;
+        retry_state = RETRY_OPENING;
+        retry_timer = 0;
+        printf("game: out of lives at frame %d\n", (int)input_frame);
+    }
+    if (retry_state) {
+        retry_update();
+        return;
+    }
     if (paused) {
         pause_update();
         return;
@@ -138,9 +272,22 @@ void game_update(void)
                                                        : (player_power - 1) & ~(POWER_PER_LEVEL - 1);
     if (player_power > 128)
         player_power = 128;
-    if (input_pad_pressed & PAD_SELECT) {
-        game_restart = (player.shot + 1) & 3;   /* main loads it, off the scratchpad stack */
+    if (msg_stage_end) {
+        msg_stage_end = 0;
+        stage++;
+        printf("game: stage %d ends at frame %d\n", stage - 1, (int)input_frame);
+        if (stage > 6)
+            game_over = 1;              /* the ending comes later */
+        else
+            game_next_stage = 1;        /* main loads it, off the scratchpad stack */
         return;
+    }
+    gm_frame();                 /* GameManager's callback comes first */
+    msg_update();
+    if (msg_stage_finished == 1) {
+        stage_clear();
+        msg_stage_finished = 2;
+        printf("game: stage %d clear at frame %d, bonus %d\n", stage, (int)input_frame, (int)stage_score);
     }
     /* the PC's order: player, enemies (and their scripts), bullets */
     PROF(0);
@@ -167,6 +314,56 @@ static void number(char *s, s32 n)      /* n >= 0, as decimal */
     while (i)
         *s++ = t[--i];
     *s = 0;
+}
+
+/* label then n, at (x, y) in the field */
+static void line(int y, char *label, s32 n, u32 col)
+{
+    char s[40], *d = s;
+
+    while (*label)
+        *d++ = *label++;
+    number(d, n);
+    text(FIELD_X + 20, FIELD_Y + y, s, 1, col, col, 0);
+}
+
+/* the stage clear (Gui_OnDraw's finishedStage): the sum, then the bonus as it was paid */
+static void draw_stage_clear(void)
+{
+    static char *ranks[5] = {"Easy Rank      * 0.5", "Normal Rank    * 1.0", "Hard Rank      * 1.2",
+                             "Lunatic Rank   * 1.5", "Extra Rank     * 2.0"};
+    int y = 56;
+
+    text(FIELD_X + 20, FIELD_Y + y, stage < 6 ? "Stage Clear" : "All Clear!", 1, RGB(240, 208, 64), RGB(240, 208, 64), 0);
+    y += 20;
+    line(y, "Stage * 1000 = ", stage * 1000, 0x808080);
+    line(y += 10, "Power *  100 = ", player_power * 100, RGB(160, 144, 208));
+    line(y += 10, "Graze *   10 = ", player_graze * 10, RGB(128, 160, 240));
+    line(y += 10, "    * Point Item ", point_items, RGB(240, 128, 128));
+    if (stage >= 6) {
+        line(y += 10, "Player    = ", player_lives * 3000000, RGB(240, 240, 128));
+        line(y += 10, "Bomb      = ", player_bombs * 1000000, RGB(240, 240, 128));
+    }
+    y += 20;
+    text(FIELD_X + 20, FIELD_Y + y, ranks[difficulty], 1, RGB(240, 128, 128), RGB(240, 128, 128), 0);
+    line(y += 20, "Total     = ", stage_score, RGB(240, 240, 240));
+}
+
+/* the continue menu, in text until the HUD's sprites come (phase 5) */
+static void draw_retry(void)
+{
+    static char credits[] = "Credits 0";
+    int yes = retry_state == RETRY_YES || retry_state == RETRY_CHOSE_YES;
+    int no = retry_state == RETRY_NO || retry_state == RETRY_CHOSE_NO;
+
+    rect(FIELD_X, FIELD_Y, FIELD_W, FIELD_H, RGB(0, 0, 0), BLEND_HALF);   /* the field, darkened by half */
+    if (retry_state == RETRY_OPENING)
+        return;
+    credits[8] = (char)('0' + MAX_CONTINUE_CREDITS - continues_used);
+    text(FIELD_X + 60, FIELD_Y + 80, "Continue?", 1, RGB(240, 240, 240), RGB(192, 192, 192), 0);
+    text(FIELD_X + 60, FIELD_Y + 94, credits, 1, 0x808080, 0x808080, 0);
+    text(FIELD_X + 72, FIELD_Y + 116, "Yes", 1, yes ? RGB(240, 96, 96) : 0x606060, yes ? RGB(240, 96, 96) : 0x606060, 0);
+    text(FIELD_X + 72, FIELD_Y + 130, "No", 1, no ? RGB(240, 96, 96) : 0x606060, no ? RGB(240, 96, 96) : 0x606060, 0);
 }
 
 static void stat(int y, char *label, s32 n)
@@ -196,7 +393,7 @@ void game_draw(void)
     prof_frame();
     clip_rect(0, 0, 320, 240);
     text(216, 16, shot_names[player.shot], 1, 0x808080, 0x808080, 0);
-    stat(28, "score", game_score);
+    stat(28, "score", gui_score);
     stat(40, "lives", player_lives);
     stat(52, "power", player_power);
     stat(64, "graze", player_graze);
@@ -207,6 +404,14 @@ void game_draw(void)
     stat(124, "effect", effect_count);
     if (player_invincible)
         text(216, 148, "invincible", 1, 0x80A0FF, 0x80A0FF, 0);
+    if (extend_flash && (extend_flash & 8))
+        text(216, 160, "Extend!", 1, RGB(240, 208, 64), RGB(240, 208, 64), 0);
+    if (msg_active() && msg_stage_finished == 0)    /* the words come with the HUD (phase 5) */
+        text(FIELD_X + 8, FIELD_Y + FIELD_H - 14, "(dialogue)  x next  select skips", 1, 0x707070, 0x707070, 0);
+    if (msg_stage_finished)
+        draw_stage_clear();
+    if (retry_state)
+        draw_retry();
     if (paused)
         text(FIELD_X + 72, FIELD_Y + 104, "PAUSED", 1, 0xFFFFFF, 0xC0C0C0, 0);
 }

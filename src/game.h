@@ -1,12 +1,15 @@
 /*
- * A game in progress: for now the player alone on an empty playfield (phase 3), with test controls:
- * L2 and R2 take power down and up a level, select changes the shot type.
+ * A game in progress, with test controls: L2 and R2 take power down and up a level; Select while
+ * paused starts again with the next shot type.
  */
 #ifndef GAME_H
 #define GAME_H
 
-int game_init(int shot);
-extern int game_restart;        /* a shot type to start again with (the Select test control), or -1 */        /* REIMU_A..MARISA_B: 0, or -1 */
+int game_init(int shot);        /* a new game, REIMU_A..MARISA_B, from stage 1: 0, or -1 */
+int game_load_stage(void);      /* the current stage's files, the player's totals kept: 0, or -1 */
+extern int game_restart;        /* a shot type to start again with (Select while paused), or -1 */
+extern int game_next_stage;     /* the stage ended: main loads the next with game_load_stage */
+extern int game_over;           /* no continue taken (or the last stage done): back to the title */
 void game_update(void);
 void game_draw(void);
 void game_debug(void);          /* what's live, to the console: for test runs */

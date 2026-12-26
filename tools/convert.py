@@ -4,7 +4,8 @@
     tools/convert.py [--game game] [--out gen] [NAME ...]    (names like etama3; default: everything)
 
 Sprite sheets (every .anm) become gen/anm/NAME.spt; the 640x480 pictures (.jpg) become gen/bd/NAME.bd;
-the stage scripts (.ecl) become gen/ecl/NAME.ecs, in fixed point (tools/ecl.py).
+the stage scripts (.ecl) become gen/ecl/NAME.ecs, in fixed point (tools/ecl.py); the dialogue scripts
+(msgN.dat) become gen/msg/msgN.msg, aligned (tools/msg.py).
 Everything is at half scale (the PC's 640x480 becomes 320x240): docs/roadmap.md has the reasons.
 
 The output is derived from game data: gen/ is ignored by git. Never commit it.
@@ -58,6 +59,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import anm as anmlib
 import ecl
+import msg
 
 LEVEL_EDGES = (1 / 16, 0.25, 0.75)          # alpha level boundaries: none | faint | half | opaque
 GAP = 1
@@ -514,6 +516,16 @@ def main():
             print(f'{name}: {w}')
         open(os.path.join(a.out, 'ecl', name + '.ecs'), 'wb').write(data)
         print(f'{name:10} stage script  {len(data):6} bytes')
+    os.makedirs(os.path.join(a.out, 'msg'), exist_ok=True)
+    for path in sorted(glob.glob(os.path.join(a.game, '*', 'msg*.dat'))):
+        name = os.path.splitext(os.path.basename(path))[0]
+        if want and name not in want:
+            continue
+        data, warnings = msg.convert(open(path, 'rb').read())
+        for w in warnings:
+            print(f'{name}: {w}')
+        open(os.path.join(a.out, 'msg', name + '.msg'), 'wb').write(data)
+        print(f'{name:10} dialogue      {len(data):6} bytes')
 
 
 if __name__ == '__main__':

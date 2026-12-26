@@ -140,6 +140,14 @@ static void update_main_menu(void)      /* MainMenu::OnUpdateMainMenu */
         m.cursor = ITEM_QUIT;
 }
 
+void title_return(void)
+{
+    m.loaded = 0;
+    m.state = STATE_INIT;
+    m.timer = 0;
+    input_mode = INPUT_MENU;
+}
+
 int title_update(void)
 {
     int i;

@@ -167,6 +167,16 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
   instead of a dithered pair (exact over dark backgrounds); opaque unrotated sprites take a short path;
   the bullet layers are sorted in one walk; each bullet keeps its rotated corners until it turns (checked
   pixel for pixel against the long way).
+- **Stage 1's rules, done:** the shown score rolls up to the real one and extends go by it (10, 20, 40
+  and 60 million); spell card capture bonus (the card's score plus a tenth per second left); dialogue
+  scripts run for their timing and effects (`src/msg.c`; no shooting or bombing during them, the timeline
+  waits on them, Select skips, x advances), with the words and portraits left for phase 5 and a
+  placeholder line meanwhile; the stage clear with its bonus, then the next stage with lives, bombs,
+  power and score kept; the continue menu (3 credits, the score restarting at the number used; No goes
+  back to the title). Checked on the console: Stage 1 clear at frame 9111 with the expected bonus, Stage
+  2 loading after it, a continue, and No. The stage clear and continue menu are drawn in the SDK's text
+  until the HUD's sprites come; the continue menu's darkening lands under the sprites. Shot types
+  change with Select while paused (Select alone now skips dialogue).
 - **Performance, done (measured on Lunatic, invincible, the whole stage):** TV frames lost to slowdown
   went from 569 to 82, nearly all of those in a bomb during Rumia's fight; the worst frame from 719 lines
   of CPU to 277. What did it, biggest first:
