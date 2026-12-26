@@ -80,8 +80,16 @@ SPEC = {
 }
 
 
-def opcodes():
-    """EclOpcode and TimelineOpcode, in order, from the decomp's header"""
+def opcodes(from_decomp=False):
+    """EclOpcode and TimelineOpcode, in order: from src/eclops.h (committed, so a player's build needs no
+    decomp checkout), or, for tools/genecl.py, which writes that, from the decomp's header"""
+    if not from_decomp:
+        hdr = open(os.path.join(HERE, '..', 'src', 'eclops.h'), encoding='utf-8').read()
+        ops = {'OP': {}, 'TL': {}}
+        for kind, name, num in re.findall(r'^#define (OP|TL)_(\w+) (\d+)$', hdr, re.M):
+            ops[kind][int(num)] = name
+        return ([ops['OP'][i] for i in range(len(ops['OP']))],
+                [ops['TL'][i] for i in range(len(ops['TL']))])
     hdr = open(os.path.join(DECOMP, 'EclManager.hpp'), encoding='utf-8').read()
     out = {}
     for enum in ('EclOpcode', 'TimelineOpcode'):

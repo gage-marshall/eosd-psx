@@ -25,6 +25,24 @@ ZUN / Team Shanghai Alice.
 
 MIT (`LICENSE`), for the code here. It covers none of the game's data, which you must supply from your own copy.
 
+## Making a disc (players)
+
+You need your own copy of EoSD (version 1.02h) with the English patch from
+[thcrap](https://www.thpatch.net) installed, and [Python](https://www.python.org/downloads/) 3.8 or newer.
+No compiler is needed: the release zip carries the game program, built from this code.
+
+1. Download the release zip from the Releases page and unzip it.
+2. Copy your EoSD folder (the one with 紅魔郷ST.DAT, `bgm` and `thcrap` in it) into `your-game/`.
+3. Double-click the launcher for your system: `make-disc.bat` (Windows), `make-disc.command` (macOS: the
+   first time, right-click it and choose Open) or `make-disc.sh` (Linux). Or run `python3 make-disc.py`.
+   If Python lacks Pillow or numpy, it offers to install them.
+4. A minute or two later, `output/EoSD-PSX.cue` (with its .bin) is ready: burn it as a disc image, or open
+   it in an emulator such as DuckStation.
+
+Everything happens on your computer: nothing is downloaded and nothing is uploaded. The image holds the
+game's data, converted from your copy: it is for you alone, please don't share it. A release is built with
+`tools/release.py VERSION`.
+
 ## Building
 
 ```

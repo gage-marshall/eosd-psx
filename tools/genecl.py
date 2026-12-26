@@ -6,7 +6,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ecl
 
-ops, tl = ecl.opcodes()
+ops, tl = ecl.opcodes(from_decomp=True)
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'eclops.h')
 with open(out, 'w') as f:
     f.write('/* The script opcodes, from the decomp\'s EclManager.hpp. Written by tools/genecl.py. */\n')

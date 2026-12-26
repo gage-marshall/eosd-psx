@@ -3,6 +3,13 @@
 game/
 gen/
 build/
+your-game/
+output/
+
+# the release's prebuilt programs (tools/release.py), and its zips
+bin/
+dist/
+
 *.DAT
 *.dat
 *.wav

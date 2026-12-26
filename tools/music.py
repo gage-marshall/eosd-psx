@@ -126,6 +126,7 @@ def main():
     ap.add_argument('--gen', default=os.path.join(HERE, 'gen'))
     ap.add_argument('--exe', default=os.path.join(HERE, 'build', 'eosd.exe'), help='the EXE the disc boots')
     ap.add_argument('--xaenc', default=os.path.join(HERE, 'build', 'xaenc'))
+    ap.add_argument('--no-disc', action='store_true', help="skip the music-only test disc (tools/disc.py makes the game's)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     if not os.path.exists(a.xaenc):
@@ -166,6 +167,8 @@ def main():
         idx += struct.pack('<HHII', *table[n])
     os.makedirs(a.gen, exist_ok=True)
     open(os.path.join(a.gen, 'music.bin'), 'wb').write(idx)
+    if a.no_disc:
+        return
     cmd = [sys.executable, os.path.join(HERE, 'ice-fairy', 'tools', 'disc', 'mkdisc.py'), '--exe', a.exe,
            '--volume', 'EOSDMUSIC']
     for f in files:
