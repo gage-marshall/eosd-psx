@@ -64,6 +64,7 @@ import ecl
 import msg
 import msgtext
 import names
+import musicroom
 import std
 import sfx
 
@@ -565,6 +566,13 @@ def main():
         data, squeezed = names.bank(stage, open(path[0], 'rb').read(), a.thcrap)
         open(os.path.join(a.out, 'msg', name + '.txb'), 'wb').write(data)
         print(f'{name:10} names         {len(data):6} bytes' + (f', squeezed: {squeezed}' if squeezed else ''))
+    if a.thcrap and (not want or 'musicroom' in want):     # the music room's titles and comments
+        files, warnings = musicroom.banks(a.thcrap)
+        for fname, data in files.items():
+            open(os.path.join(a.out, 'msg', fname), 'wb').write(data)
+        for w in warnings:
+            print(f'musicroom: {w}')
+        print(f'{"musicroom":10} text          {sum(len(d) for d in files.values()):6} bytes in {len(files)} files')
     os.makedirs(os.path.join(a.out, 'st'), exist_ok=True)
     for path in sorted(glob.glob(os.path.join(a.game, '*', 'stage*.std'))):
         name = os.path.splitext(os.path.basename(path))[0]

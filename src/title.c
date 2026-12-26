@@ -11,6 +11,7 @@
 #include "music.h"
 #include "gm.h"
 #include "config.h"
+#include "musicroom.h"
 
 #define VMS             96      /* the title's 80, then select01-05 and slpl's 16 */
 #define TITLE_VMS       80      /* MENU_VMS_TITLE_COUNT: title01-04's 27 + 4 + 3 + 46 scripts */
@@ -25,7 +26,7 @@
 #define COLOR_INACTIVE  0x80300000      /* COLOR_START_MENU_ITEM_INACTIVE */
 
 enum { STATE_INIT, STATE_TITLE, STATE_MAIN, STATE_LEAVING, STATE_DIFF_INIT, STATE_DIFF, STATE_CHAR,
-       STATE_CHAR_EXIT, STATE_SHOT, STATE_OPTIONS };
+       STATE_CHAR_EXIT, STATE_SHOT, STATE_OPTIONS, STATE_MUSIC_WAIT, STATE_MUSIC };
 enum { OPT_LIVES, OPT_BOMBS, OPT_COLOR, OPT_MUSIC, OPT_SOUND, OPT_WINDOW, OPT_DEFAULT, OPT_KEYS, OPT_EXIT,
        OPTS };                     /* OptionsChoices */
 #define VMS_SCREEN_MODE 72          /* MENU_VMS_SCREEN_MODE: Mode, Default, Key Config; window and music choices */
@@ -63,8 +64,8 @@ static int load_title(void)     /* LoadTitleAnm */
             anm_load("title04", 0x122) || anm_load_backdrop("title00"))
             return -1;
         m.loaded = 1;
-        if (music_track != 1)
-            music_play(1);              /* the title's song, th06_01 */
+        if (!music_track)
+            music_play(1);              /* the title's song, th06_01, unless the music room's plays on */
     }
     for (i = 0; i < TITLE_VMS; i++) {
         anm_set_script(&m.vms[i], SCRIPT_START + i);
@@ -206,6 +207,11 @@ static void update_main_menu(void)      /* MainMenu::OnUpdateMainMenu */
         for (i = 0; i < VMS; i++)
             m.vms[i].interrupt = 4;
         m.state = m.cursor == ITEM_START ? STATE_DIFF_INIT : STATE_LEAVING;
+        if (m.cursor == ITEM_MUSIC) {   /* the menu's exit plays, then the music room */
+            m.state = STATE_MUSIC_WAIT;
+            m.timer = 0;
+            return;
+        }
         if (m.cursor == ITEM_OPTION) {
             m.state = STATE_OPTIONS;
             m.timer = 0;
@@ -225,6 +231,7 @@ static void update_main_menu(void)      /* MainMenu::OnUpdateMainMenu */
 
 void title_return(void)
 {
+    music_stop();                       /* the game's song: the title's starts again */
     m.loaded = 0;
     m.state = STATE_INIT;
     m.timer = 0;
@@ -512,6 +519,28 @@ int title_update(void)
     case STATE_OPTIONS:
         update_options();
         break;
+    case STATE_MUSIC_WAIT:
+        if (m.timer >= 60) {
+            m.loaded = 0;
+            if (musicroom_open())
+                return -1;
+            for (i = 0; i < VMS; i++) {     /* their sheets are gone */
+                m.vms[i].ip = 0;
+                m.vms[i].flags = 0;
+            }
+            m.state = STATE_MUSIC;
+            m.fade_out = m.fade_timer = 0;
+            return -1;
+        }
+        break;
+    case STATE_MUSIC:
+        if (musicroom_update()) {       /* back to the main menu: the title loads again */
+            sound_play(SOUND_MENU_CANCEL);
+            m.state = STATE_INIT;
+            m.timer = 0;
+            m.cursor = ITEM_MUSIC;
+        }
+        return -1;
     case STATE_CHAR:
         update_character();
         break;
@@ -546,6 +575,10 @@ void title_draw(void)                   /* MainMenu_OnDraw */
 
     if (m.state == STATE_INIT)
         return;
+    if (m.state == STATE_MUSIC) {
+        musicroom_draw();
+        return;
+    }
     /* The PC draws a black rectangle with this alpha over the backdrop, under the sprites: here the
        backdrop is drawn that much darker instead, which is the same thing. */
     if (m.fade_out) {

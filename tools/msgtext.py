@@ -26,10 +26,10 @@ TEXT, INTRO = 3, 8  # MsgOpcode: TEXT_DIALOGUE, TEXT_INTRO
 _font = {}
 
 
-def font(path):
-    if path not in _font:
-        _font[path] = ImageFont.truetype(path, PX * 4)
-    return _font[path]
+def font(path, px=PX):
+    if (path, px) not in _font:
+        _font[(path, px)] = ImageFont.truetype(path, px * 4)
+    return _font[(path, px)]
 
 
 def clean(s):
@@ -38,16 +38,16 @@ def clean(s):
     return re.sub(r'<[^>]*>', '', s).strip()
 
 
-def natural_width(s, fontpath):
+def natural_width(s, fontpath, px=PX):
     """A line's width in PSX pixels, unsqueezed."""
-    return int(font(fontpath).getlength(s) / 4) + 2
+    return int(font(fontpath, px).getlength(s) / 4) + 2
 
 
-def render(s, fontpath, max_w=None):
+def render(s, fontpath, max_w=None, px=PX):
     """A line as (width, height, 4bpp texels, low nibble first): width a multiple of 4. A line wider than
     max_w is squeezed to it."""
     S = 4
-    f = font(fontpath)
+    f = font(fontpath, px)
     w = max(4, int(f.getlength(s) / S) + 3)
     big = Image.new('L', (w * S, H * S), 0)
     if s:
