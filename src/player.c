@@ -232,7 +232,7 @@ static void update_bullets(Player *p)
             if (b->x + hw < 0 || b->x - hw > REGION_W || b->y + hh < 0 || b->y - hh > REGION_H)
                 b->state = 0;
         }
-        if (!anm_run(&b->vm))
+        if (!anm_run_quick(&b->vm) && !anm_run(&b->vm))
             b->state = 0;
         b->lifetime++;
     }
