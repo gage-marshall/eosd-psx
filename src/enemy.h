@@ -59,4 +59,6 @@ void enemies_draw(void);
 void enemy_spell_failed(void);  /* the player died during a spell card */
 void enemy_bomb_used(void);     /* a bomb: no capture, and the card's damage rule changes */
 
+int enemy_boss_present(void);
+
 #endif

@@ -25,13 +25,13 @@
 #include "rng.h"
 #include "note.h"
 #include "game.h"
+#include "hud.h"
 
 #define FIELD_X 16
 #define FIELD_Y 8
 #define FIELD_W 192
 #define FIELD_H 224
 
-static char *shot_names[4] = {"Reimu A", "Reimu B", "Marisa A", "Marisa B"};
 static int stage = 1, paused, code_pos, shot_type, continues_used;
 static int retry_state, retry_timer;     /* the continue menu: RETRY_*, or 0 when it is closed */
 static s32 stage_score;                 /* the stage clear's bonus, for its screen */
@@ -93,6 +93,7 @@ static void shake_update(void)
 
     if (!shake_dur)
         return;
+    hud_redraw();                       /* the field moves over the frame */
     if (++shake_timer >= shake_dur) {
         shake_dur = 0;
         region_x = FX(32);
@@ -141,6 +142,10 @@ int game_load_stage(void)
     }
     if (msg_load(stage, shot_type / 2))
         return -1;
+    if (hud_load()) {
+        printf("game: no HUD sheets\n");
+        return -1;
+    }
     spell_bg_state = 0;
     shake_dur = 0;
     region_x = FX(32);
@@ -262,6 +267,7 @@ static void pause_update(void)
         paused = 0;
         if (code_pos == 10) {
             player_invincible ^= 1;
+            hud_redraw();
             sound_chime();
         }
         return;
@@ -357,6 +363,7 @@ void game_update(void)
         spell_bg_ticks++;
         anm_run(&spell_bg);
     }
+    hud_update(enemy_boss_present());   /* Gui_OnUpdate: its elements, then the dialogue */
     msg_update();
     if (msg_stage_finished == 1) {
         stage_clear();
@@ -377,52 +384,6 @@ void game_update(void)
     PROF(5);
 }
 
-static void number(char *s, s32 n)      /* n >= 0, as decimal */
-{
-    char t[12];
-    int i = 0;
-
-    do
-        t[i++] = (char)('0' + n % 10);
-    while (n /= 10);
-    while (i)
-        *s++ = t[--i];
-    *s = 0;
-}
-
-/* label then n, at (x, y) in the field */
-static void line(int y, char *label, s32 n, u32 col)
-{
-    char s[40], *d = s;
-
-    while (*label)
-        *d++ = *label++;
-    number(d, n);
-    text(FIELD_X + 20, FIELD_Y + y, s, 1, col, col, 0);
-}
-
-/* the stage clear (Gui_OnDraw's finishedStage): the sum, then the bonus as it was paid */
-static void draw_stage_clear(void)
-{
-    static char *ranks[5] = {"Easy Rank      * 0.5", "Normal Rank    * 1.0", "Hard Rank      * 1.2",
-                             "Lunatic Rank   * 1.5", "Extra Rank     * 2.0"};
-    int y = 56;
-
-    text(FIELD_X + 20, FIELD_Y + y, stage < 6 ? "Stage Clear" : "All Clear!", 1, RGB(240, 208, 64), RGB(240, 208, 64), 0);
-    y += 20;
-    line(y, "Stage * 1000 = ", stage * 1000, 0x808080);
-    line(y += 10, "Power *  100 = ", player_power * 100, RGB(160, 144, 208));
-    line(y += 10, "Graze *   10 = ", player_graze * 10, RGB(128, 160, 240));
-    line(y += 10, "    * Point Item ", point_items, RGB(240, 128, 128));
-    if (stage >= 6) {
-        line(y += 10, "Player    = ", player_lives * 3000000, RGB(240, 240, 128));
-        line(y += 10, "Bomb      = ", player_bombs * 1000000, RGB(240, 240, 128));
-    }
-    y += 20;
-    text(FIELD_X + 20, FIELD_Y + y, ranks[difficulty], 1, RGB(240, 128, 128), RGB(240, 128, 128), 0);
-    line(y += 20, "Total     = ", stage_score, RGB(240, 240, 240));
-}
-
 /* the continue menu, in text until the HUD's sprites come (phase 5) */
 static void draw_retry(void)
 {
@@ -438,15 +399,6 @@ static void draw_retry(void)
     text(FIELD_X + 60, FIELD_Y + 94, credits, 1, 0x808080, 0x808080, 0);
     text(FIELD_X + 72, FIELD_Y + 116, "Yes", 1, yes ? RGB(240, 96, 96) : 0x606060, yes ? RGB(240, 96, 96) : 0x606060, 0);
     text(FIELD_X + 72, FIELD_Y + 130, "No", 1, no ? RGB(240, 96, 96) : 0x606060, no ? RGB(240, 96, 96) : 0x606060, 0);
-}
-
-static void stat(int y, char *label, s32 n)
-{
-    char s[16];
-
-    text(216, y, label, 1, 0x808080, 0x808080, 0);
-    number(s, n);
-    text(264, y, s, 1, 0x808080, 0x808080, 0);
 }
 
 void game_draw(void)
@@ -469,24 +421,13 @@ void game_draw(void)
     PROF(11);
     prof_frame();
     clip_rect(FIELD_X, FIELD_Y, FIELD_W, FIELD_H);     /* the Gui's, unshaken */
-    msg_draw();
-    clip_rect(0, 0, 320, 240);
-    text(216, 16, shot_names[player.shot], 1, 0x808080, 0x808080, 0);
-    stat(28, "score", gui_score);
-    stat(40, "lives", player_lives);
-    stat(52, "power", player_power);
-    stat(64, "graze", player_graze);
-    stat(76, "rank", rank);
-    stat(88, "enemy", enemy_count);
-    stat(100, "bullet", bullet_count);
-    stat(112, "item", item_count);
-    stat(124, "effect", effect_count);
-    if (player_invincible)
-        text(216, 148, "invincible", 1, 0x80A0FF, 0x80A0FF, 0);
-    if (extend_flash && (extend_flash & 8))
-        text(216, 160, "Extend!", 1, RGB(240, 208, 64), RGB(240, 208, 64), 0);
     if (msg_stage_finished)
-        draw_stage_clear();
+        hud_draw_stage_clear(stage, player_graze, player_power, point_items, player_lives, player_bombs, difficulty,
+                             stage_score);
+    msg_draw();
+    hud_draw_field();
+    clip_rect(0, 0, 320, 240);
+    hud_draw_panel();
     if (retry_state)
         draw_retry();
     if (paused)

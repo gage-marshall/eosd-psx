@@ -8,6 +8,7 @@
 #include "player.h"
 #include "item.h"
 #include "gm.h"
+#include "hud.h"
 
 #define RND(v)  (((v) + 0x8000) >> 16)              /* 16.16 to the nearest whole, as anm.c */
 
@@ -345,6 +346,7 @@ int bullets_despawn_for_score(int max, int items)
         if (items)
             item_spawn(b->x, b->y, ITEM_STAR, ITEM_MAGNETED);
         total += score;
+        hud_popup(b->x, b->y, score, score >= max ? COLOR_POPUP_YELLOW : COLOR_POPUP_WHITE);
         score += 10;
         if (score > max)
             score = max;
@@ -364,7 +366,9 @@ int bullets_despawn_for_score(int max, int items)
         }
         l->hitbox_end_delay = 0;
     }
-    add_score(total);               /* and the bonus banner, with the HUD */
+    add_score(total);
+    if (total)
+        hud_bonus(total);
     return total;
 }
 

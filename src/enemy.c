@@ -15,6 +15,7 @@
 #include "eclops.h"
 #include "gm.h"
 #include "item.h"
+#include "hud.h"
 #include "effect.h"
 
 #define REGION_X    region_x    /* the game region's place: gm.c, moved by the screen shake */
@@ -673,8 +674,10 @@ restart:
                 if (spell_ticks == 1) {
                     bullets_despawn_for_score(12800, 1);
                     if (spell_capturing) {  /* captured: the score and a tenth more for each second left */
-                        add_score(spell_capture_score + spell_capture_score * spell_seconds / 10);
-                        spells_captured++;  /* the bonus's notice comes with the HUD */
+                        n = spell_capture_score + spell_capture_score * spell_seconds / 10;
+                        add_score(n);
+                        hud_spell_bonus(n);
+                        spells_captured++;
                     }
                 }
                 spell_ticks = 0;
@@ -720,7 +723,9 @@ restart:
             break;
         case OP_DEBUG_WATCH:
         case OP_STD_UNPAUSE:            /* the stage background */
-        case OP_BOSS_SET_LIFE_COUNT:    /* the HUD */
+            break;
+        case OP_BOSS_SET_LIFE_COUNT:
+            hud_boss_lives = I32(a, 0);
             break;
         case OP_EFFECT_PARTICLE:
             effect_spawn(I32(a, 0), e->pos[0], e->pos[1], I32(a, 1), (u32)I32(a, 2));
@@ -1019,10 +1024,15 @@ static void life_callback(Enemy *e)
     }
 }
 
+int enemy_boss_present(void)           /* Gui::IsBossPresent */
+{
+    return boss_present;
+}
+
 static void timer_callback(Enemy *e)
 {
     if (e->boss) {
-        spell_seconds = (e->timer_cb_threshold - e->phase_timer) / 60;     /* the HUD's timer */
+        spell_seconds = hud_spell_seconds = (e->timer_cb_threshold - e->phase_timer) / 60;
         if (spell_seconds < 10 && spell_seconds != last_seconds)        /* the Gui's warning */
             sound_play(SOUND_TIMER_WARNING);
         last_seconds = spell_seconds;
@@ -1224,6 +1234,8 @@ void enemies_update(void)
                     e->death_sub = -1;
                 }
             }
+            if (e->boss && !msg_active())       /* SetBossHealthBar */
+                hud_boss_bar = e->max_life > 0 && e->life > 0 ? (((e->life << 8) / e->max_life) << 8) : 0;
             if (e->hit_delay) {
                 e->hit_delay--;
                 e->vm.flags &= ~VM_COLOR_ADD;

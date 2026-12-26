@@ -78,6 +78,20 @@ def _fit(x, w, h):
     return np.asarray(im, np.float32) / 255
 
 
+# A folder of replacement images (the English patch's lang_en/th06), or None. thcrap swaps a texture
+# for one of the same name there, and takes its alpha from the replacement too.
+PATCH_DIR = None
+
+
+def patched(path):
+    """The patch's replacement for an image, or the image itself."""
+    if PATCH_DIR:
+        p = os.path.join(PATCH_DIR, os.path.basename(path))
+        if os.path.exists(p):
+            return p
+    return path
+
+
 def load(path, with_texture=True):
     d = open(path, 'rb').read()
     ns, nsc, tid, w, h, fmt, ck, tpo, ido, apo, ver = struct.unpack_from(HEADER, d, 0)
@@ -94,8 +108,9 @@ def load(path, with_texture=True):
     anm = Anm(path, w, h, fmt, tex, alpha, sprites, scripts, d)
     if with_texture and not tex.startswith('@'):
         here = os.path.dirname(path)
-        rgb, a = _image(os.path.join(here, os.path.basename(tex)))
-        if alpha:
+        src = os.path.join(here, os.path.basename(tex))
+        rgb, a = _image(patched(src))
+        if alpha and (a is None or patched(src) == src):
             a = np.asarray(Image.open(os.path.join(here, os.path.basename(alpha))).convert('L'), np.float32) / 255
         if a is None:
             a = np.ones(rgb.shape[:2], np.float32)

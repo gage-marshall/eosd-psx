@@ -194,6 +194,17 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
   50% (STP) bit. The box is wider and taller than the PC's (180x28 against 144x24 at half scale) to
   hold 11 px lines; lines in stages 4-6 run to 204 px and will need squeezing. Portraits load per stage
   (Gui::LoadMsg's sheets); CLUTs now have three columns at y 480 (96 rows) to hold them.
+- **HUD, done (Stage 1 checked):** `src/hud.c`, from Gui::DrawGameScene, UpdateStageElements, Gui_OnDraw
+  and AsciiManager: the frame and side panel (front.anm) with the logo, labels, stars and power gauge;
+  numbers in the ascii font; the boss's name, bar, life count and timer in the PC's colours; the BONUS,
+  Full Power Mode and Spell Card Bonus banners; score popups (128 of them against the PC's 515); the
+  stage clear in the ascii font. The panel keeps the PC's own economy: drawn whole while its scripts
+  run and for two frames after a shake or the cheat's toggle, otherwise only the rows that change, each
+  over its strip of clean background. frame_clear_area (SDK) clears only the field so the rest stays.
+  With `--thcrap` the converter takes the English patch's replacement images (front, ascii, title,
+  select, result and others, 25 in all), colour and alpha both, as thcrap does.
+  VRAM: the sheets now have eight texture pages: two under the text slots (x 512-767, y 256-479) and
+  two that share the title's backdrop area (x 512-767, y 0-255), which the game doesn't use.
 - **Sound effects, done:** the 26 WAVs become one SPU ADPCM bank (`tools/sfx.py`, 354 KB, in gen/),
   uploaded in 16 KB pieces at start. `src/sound.c` keeps the PC's rules: 32 sounds, each its own
   recording and volume (g_SoundEffects, centibels to linear), restarting itself on its own voice; at

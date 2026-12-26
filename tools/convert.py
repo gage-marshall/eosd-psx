@@ -486,7 +486,7 @@ def pack_spt(name, a, flags, spr, tw, th, clut, tex, table, blob, alpha=None):
 
 
 def convert_backdrop(path):
-    im = Image.open(path).convert('RGB')
+    im = Image.open(anmlib.patched(path)).convert('RGB')
     w, h = im.size
     rgb = np.asarray(im.resize((w // 2, h // 2), Image.BOX), np.float32) / 255
     H, W = rgb.shape[:2]
@@ -502,9 +502,11 @@ def main():
     ap.add_argument('--game', default=os.path.join(here, 'game'))
     ap.add_argument('--out', default=os.path.join(here, 'gen'))
     ap.add_argument('--thcrap', default=os.environ.get('EOSD_THCRAP'),
-                    help="the player's thcrap folder, for the English dialogue and its font (or $EOSD_THCRAP)")
+                    help="the player's thcrap folder, for the English images, dialogue and font (or $EOSD_THCRAP)")
     ap.add_argument('names', nargs='*')
     a = ap.parse_args()
+    if a.thcrap:                # its English images replace the game's, as thcrap does
+        anmlib.PATCH_DIR = msgtext.patch_files(a.thcrap)[0]
     os.makedirs(os.path.join(a.out, 'anm'), exist_ok=True)
     os.makedirs(os.path.join(a.out, 'bd'), exist_ok=True)
     want = set(a.names)

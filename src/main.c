@@ -80,6 +80,10 @@ int main(void)
         } else if (title_update() == TITLE_START)
             playing = !game_init(REIMU_A);
         sound_flush();                          /* the frame's sounds start together (PlaySounds) */
+        if (playing)
+            frame_clear_area(16, 8, 192, 224);  /* the field: the panel round it stays from frame to frame */
+        else
+            frame_clear_area(0, 0, 320, 240);
         frame_begin(RGB(0, 0, 0));
         anm_frame_begin();
         if (playing) {

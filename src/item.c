@@ -6,6 +6,7 @@
 #include "gm.h"
 #include "player.h"
 #include "bullet.h"
+#include "hud.h"
 
 #define REGION_X    region_x    /* the game region's place: gm.c, moved by the screen shake */
 #define REGION_Y    region_y
@@ -106,18 +107,22 @@ static int power_level(void)
 static void full_power(void)
 {
     player_power = MAX_POWER;
-    bullets_despawn(0);                 /* CancelAllBullets; and the "full power" banner, with the HUD */
+    bullets_despawn(0);                 /* CancelAllBullets */
+    hud_full_power();
 }
 
-static void power_up(int amount, int reset_index)
+static void power_up(Item *it, int amount, int reset_index)
 {
     int before;
+    s32 n;
 
     if (player_power >= MAX_POWER) {
         full_power_index += amount;
         if (full_power_index > 30)
             full_power_index = 30;
-        add_score(power_score[full_power_index]);
+        n = power_score[full_power_index];
+        add_score(n);
+        hud_popup(it->x, it->y, n, n >= 12800 ? COLOR_POPUP_YELLOW : COLOR_POPUP_WHITE);
         return;
     }
     if (reset_index)
@@ -127,8 +132,11 @@ static void power_up(int amount, int reset_index)
     if (player_power >= MAX_POWER)
         full_power();
     add_score(10);
-    if (power_level() != before)        /* a level gained */
+    if (power_level() != before) {      /* a level gained */
+        hud_popup(it->x, it->y, -1, COLOR_POPUP_BLUE);
         sound_play(SOUND_POWERUP);
+    } else
+        hud_popup(it->x, it->y, 10, COLOR_POPUP_WHITE);
 }
 
 static int grab(Item *it)               /* CalcItemBoxCollision */
@@ -148,7 +156,7 @@ static void collect(Item *it)
 
     switch (it->type) {
     case ITEM_POWER_SMALL:
-        power_up(1, 1);
+        power_up(it, 1, 1);
         subrank_up(1);
         break;
     case ITEM_POINT:
@@ -160,11 +168,12 @@ static void collect(Item *it)
         default: score = y < PIV_LINE ? 300000 : 200000 - (y - PIV_LINE) * 400; break;
         }
         add_score(score);
+        hud_popup(it->x, it->y, score, y < PIV_LINE ? COLOR_POPUP_YELLOW : COLOR_POPUP_WHITE);
         point_items++;
         subrank_up(y < PIV_LINE ? 30 : 3);
         break;
     case ITEM_POWER_BIG:
-        power_up(8, 0);                 /* the PC leaves the full-power index alone here */
+        power_up(it, 8, 0);                 /* the PC leaves the full-power index alone here */
         break;
     case ITEM_BOMB:
         if (player_bombs < 8)
@@ -180,13 +189,17 @@ static void collect(Item *it)
     case ITEM_FULL_POWER:
         if (player_power < MAX_POWER) {
             full_power();
+            hud_popup(it->x, it->y, -1, COLOR_POPUP_BLUE);
             sound_play(SOUND_POWERUP);
         }
         player_power = MAX_POWER;
         add_score(1000);
+        hud_popup(it->x, it->y, 1000, COLOR_POPUP_WHITE);
         break;
     case ITEM_STAR:
-        add_score(player_graze / 3 * 10 + 500);
+        score = player.bomb.active ? 100 : player_graze / 3 * 10 + 500;
+        add_score(score);
+        hud_popup(it->x, it->y, score, COLOR_POPUP_WHITE);
         break;
     }
 }

@@ -47,10 +47,15 @@ static u32 loadbuf[LOADBUF / 4];
 static u32 arena[ARENA / 4];
 static u32 arena_used;
 
-static struct { s16 x, y; } pages[4] = {
-    { 768, 0 }, { 896, 0 }, { 768, 256 }, { 896, 256 }
+/* the sheets' texture pages, 8bpp, filled in this order. The 5th and 6th sit under the dialogue's text
+   slots and stop above the CLUT rows at y 480. The 7th and 8th share VRAM with the title's backdrop
+   (x 320-639) and the dither CLUTs (y 248): only the game, with no backdrop, gets that far. */
+#define NPAGES  8
+static struct { s16 x, y, h; } pages[NPAGES] = {
+    { 768, 0, 256 }, { 896, 0, 256 }, { 768, 256, 224 }, { 896, 256, 224 }, { 512, 256, 224 }, { 640, 256, 224 },
+    { 640, 0, 256 }, { 512, 0, 240 }
 };
-static u16 page_fill[4][2];
+static u16 page_fill[NPAGES][2];
 static int clut_used;
 
 static struct { u16 src; u16 clut; u32 rgb; } tints[TINT_ROWS];
@@ -130,7 +135,7 @@ void anm_unload_all(void)
         anm_scripts[i] = 0;
         script_offset[i] = 0;
     }
-    for (i = 0; i < 4; i++)
+    for (i = 0; i < NPAGES; i++)
         page_fill[i][0] = page_fill[i][1] = 0;
     arena_used = 0;
     clut_used = 0;
@@ -142,10 +147,10 @@ static int place(int w, int h, int *page, int *u0, int *v0)
 {
     int i, half, y;
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < NPAGES; i++) {
         if (w <= 128) {
             for (half = 0; half < 2; half++)
-                if (page_fill[i][half] + h <= 256) {
+                if (page_fill[i][half] + h <= pages[i].h) {
                     *page = i;
                     *u0 = half * 128;
                     *v0 = page_fill[i][half];
@@ -154,7 +159,7 @@ static int place(int w, int h, int *page, int *u0, int *v0)
                 }
         } else {
             y = page_fill[i][0] > page_fill[i][1] ? page_fill[i][0] : page_fill[i][1];
-            if (y + h <= 256) {
+            if (y + h <= pages[i].h) {
                 *page = i;
                 *u0 = 0;
                 *v0 = y;
