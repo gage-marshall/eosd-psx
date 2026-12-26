@@ -29,6 +29,7 @@
 #define VM_NO_ZWRITE    0x1000
 #define VM_STOPPED      0x2000
 #define VM_FAST_ALPHA   0x4000  /* the engine's: a normal sprite under 50% drawn additively, colour scaled by alpha */
+#define VM_SNAP_HALF    0x8000  /* the engine's: between 25% and 75% drawn at a flat 50%, unmixed (the player's shots) */
 
 typedef struct AnmSheet AnmSheet;
 

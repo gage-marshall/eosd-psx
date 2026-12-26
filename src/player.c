@@ -480,6 +480,7 @@ void player_draw(void)
             b->vm.rot[2] = (s32)(0x40000000u - (b->angle + 0x80000000u));
         b->vm.pos[0] = b->x + REGION_X;     /* the next update puts them back */
         b->vm.pos[1] = b->y + REGION_Y;
+        b->vm.flags |= VM_SNAP_HALF;        /* no stipple: a flat 50% (37.5% and 62.5% on PC) */
         anm_draw_2d_rotated(&b->vm);
     }
     bomb_draw(p);

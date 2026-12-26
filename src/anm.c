@@ -846,6 +846,8 @@ static void emit(AnmVm *vm, int quad, int *xy)
         if (x1 - x0 > 1023 || y1 - y0 > 511)
             n = 0;                                  /* too big for one rectangle: drawn unmixed */
     }
+    if (vm->flags & VM_SNAP_HALF && a >= 64 && a < 192)
+        n = 16;                                     /* the plain 50% sprite: no pattern, no mask passes */
     /* each pass one node, the mask commands folded in: the GPU list's calls are the cost here */
     if (a < 128 || n >= 16) {                       /* the 50% sprite, on the pixels left unmarked */
         if (n && n < 16)
