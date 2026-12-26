@@ -4,6 +4,16 @@ u16 input_held, input_pressed;
 u16 input_pad_held, input_pad_pressed;
 u32 input_frame;
 int input_mode = INPUT_MENU;
+u16 input_keys[KEYS] = { PAD_CROSS, PAD_SQUARE, PAD_R1 | PAD_L1, PAD_START, PAD_SELECT };
+
+void input_keys_default(u16 *keys)
+{
+    keys[KEY_SHOOT] = PAD_CROSS;
+    keys[KEY_BOMB] = PAD_SQUARE;
+    keys[KEY_FOCUS] = PAD_R1 | PAD_L1;
+    keys[KEY_MENU] = PAD_START;
+    keys[KEY_SKIP] = PAD_SELECT;
+}
 
 static u16 script[2 * 512];
 static int script_n, script_i;
@@ -24,18 +34,20 @@ static u16 map(u16 pad)
 {
     u16 b = 0;
 
-    if (pad & PAD_CROSS)
-        b |= BTN_SHOOT;
     if (input_mode == INPUT_PLAY) {
-        if (pad & PAD_SQUARE)
+        if (pad & input_keys[KEY_SHOOT])
+            b |= BTN_SHOOT;
+        if (pad & input_keys[KEY_BOMB])
             b |= BTN_BOMB;
-        if (pad & (PAD_R1 | PAD_L1))
+        if (pad & input_keys[KEY_FOCUS])
             b |= BTN_FOCUS;
-        if (pad & PAD_START)
+        if (pad & input_keys[KEY_MENU])
             b |= BTN_MENU;
-        if (pad & PAD_SELECT)
+        if (pad & input_keys[KEY_SKIP])
             b |= BTN_SKIP;
     } else {
+        if (pad & PAD_CROSS)
+            b |= BTN_SHOOT;
         if (pad & PAD_CIRCLE)
             b |= BTN_BOMB;
         if (pad & PAD_START)

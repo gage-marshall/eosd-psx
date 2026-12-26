@@ -22,6 +22,7 @@ typedef struct {
 typedef struct {
     u32 magic, version;
     u8 lives, bombs, music, sound, difficulty, character, shot, pad;
+    u16 keys[6];                    /* input_keys, then a spare */
     SaveScore scores[SAVE_SHOTS][SAVE_DIFFS][SAVE_SLOTS];      /* best first */
     u8 cleared[SAVE_SHOTS][SAVE_DIFFS];         /* Clrd: the furthest stage cleared */
     u8 cleared_nc[SAVE_SHOTS][SAVE_DIFFS];      /* ... without a continue */

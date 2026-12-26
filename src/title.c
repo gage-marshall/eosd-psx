@@ -29,7 +29,7 @@
 #define COLOR_INACTIVE  0x80300000      /* COLOR_START_MENU_ITEM_INACTIVE */
 
 enum { STATE_INIT, STATE_TITLE, STATE_MAIN, STATE_LEAVING, STATE_DIFF_INIT, STATE_DIFF, STATE_CHAR,
-       STATE_CHAR_EXIT, STATE_SHOT, STATE_OPTIONS, STATE_ROOM_WAIT, STATE_ROOM, STATE_PRACTICE };
+       STATE_CHAR_EXIT, STATE_SHOT, STATE_OPTIONS, STATE_ROOM_WAIT, STATE_ROOM, STATE_PRACTICE, STATE_KEYS };
 enum { OPT_LIVES, OPT_BOMBS, OPT_COLOR, OPT_MUSIC, OPT_SOUND, OPT_WINDOW, OPT_DEFAULT, OPT_KEYS, OPT_EXIT,
        OPTS };                     /* OptionsChoices */
 #define VMS_SCREEN_MODE 72          /* MENU_VMS_SCREEN_MODE: Mode, Default, Key Config; window and music choices */
@@ -68,7 +68,7 @@ static int load_title(void)     /* LoadTitleAnm */
     if (!m.loaded) {
         anm_unload_all();
         if (anm_load("title01", 0x100) || anm_load("title02", 0x11B) || anm_load("title03", 0x11F) ||
-            anm_load("title04", 0x122) || anm_load_backdrop("title00"))
+            anm_load("title04", 0x122) || anm_load("ascii", 0) || anm_load_backdrop("title00"))
             return -1;
         m.loaded = 1;
         if (!music_track)
@@ -302,8 +302,10 @@ static void color_item(AnmVm *vm, int item, int sub, int chosen)
 
 static int dead_option(int k)           /* nothing on a PSX for these to set */
 {
-    return k == OPT_COLOR || k == OPT_WINDOW || k == OPT_KEYS;
+    return k == OPT_COLOR || k == OPT_WINDOW;
 }
+
+static u16 keys[KEYS];                  /* key config's working copy */
 
 static void update_options(void)        /* MainMenu::OnUpdateOptionsMenu */
 {
@@ -373,6 +375,16 @@ static void update_options(void)        /* MainMenu::OnUpdateOptionsMenu */
     }
     if (input_pressed & BTN_SELECTMENU) {
         switch (m.cursor) {
+        case OPT_KEYS:
+            m.state = STATE_KEYS;
+            m.timer = 0;
+            for (i = 0; i < VMS; i++)
+                m.vms[i].interrupt = 5;
+            m.cursor = 0;
+            sound_play(SOUND_MENU_SELECT);
+            for (i = 0; i < KEYS; i++)
+                keys[i] = input_keys[i];
+            break;
         case OPT_DEFAULT:
             cfg_lives = DEFAULT_LIVES;
             cfg_bombs = DEFAULT_BOMBS;
@@ -392,6 +404,163 @@ static void update_options(void)        /* MainMenu::OnUpdateOptionsMenu */
             sound_play(SOUND_MENU_CANCEL);
             break;
         }
+    }
+}
+
+/*
+ * Key config (STATE_KEY_CONFIG). The PC's rows are Shot, Bomb, Slow, Menu, Up, Down, Left, Right, Skip,
+ * Default and Quit, each bound to a joystick button shown as two digits. Here the five play actions take
+ * any of the pad's ten buttons (not the d-pad, which stays where it is: its rows are dimmed and skipped),
+ * shown as button icons of our own. Pressing a button on a row binds it; the action that had it takes the
+ * row's old button, as the PC's SwapMapping. The menus keep cross, circle and start whatever is bound.
+ */
+enum { KC_SHOOT, KC_BOMB, KC_FOCUS, KC_MENU, KC_UP, KC_DOWN, KC_LEFT, KC_RIGHT, KC_SKIP, KC_DEFAULT, KC_EXIT,
+       KC_ROWS };
+#define VMS_KEYS        34          /* the rows' labels; then 9 button boxes and 18 digits */
+static int key_row[KC_ROWS] = { KEY_SHOOT, KEY_BOMB, KEY_FOCUS, KEY_MENU, -1, -1, -1, -1, KEY_SKIP, -1, -1 };
+
+static void bind_key(int k, u16 b)      /* SwapMapping, then the binding */
+{
+    int i;
+
+    for (i = 0; i < KEYS; i++)
+        if (i != k && (keys[i] & b))
+            keys[i] = (keys[i] & ~b) ? keys[i] & ~b : keys[k];
+    keys[k] = b;
+}
+
+static void update_keys(void)
+{
+    static u16 order[] = { PAD_CROSS, PAD_CIRCLE, PAD_SQUARE, PAD_TRIANGLE, PAD_L1, PAD_R1, PAD_L2, PAD_R2,
+                           PAD_START, PAD_SELECT };
+    int i, d = move_cursor(KC_ROWS);
+    u16 p;
+
+    while (m.cursor >= KC_UP && m.cursor <= KC_RIGHT)
+        m.cursor = (m.cursor + (d < 0 ? KC_ROWS - 1 : 1)) % KC_ROWS;
+    for (i = 0; i < KC_ROWS; i++)
+        color_item(&m.vms[VMS_KEYS + i], i, i, m.cursor);
+    for (i = KC_UP; i <= KC_RIGHT; i++)
+        m.vms[VMS_KEYS + i].color = (ITEM_DEFAULT & 0xFFFFFF) | 0x40000000;
+    for (i = VMS_KEYS + KC_ROWS; i < VMS_SCREEN_MODE; i++)  /* the PC's digit boxes: icons instead */
+        m.vms[i].flags &= ~VM_VISIBLE_OVR;
+    if (m.timer < 32)
+        return;
+    p = input_pad_pressed & KEY_BUTTONS;
+    if (key_row[m.cursor] >= 0 && p) {
+        for (i = 0; !(p & order[i]); i++)
+            ;
+        sound_play(SOUND_MENU_SELECT);
+        bind_key(key_row[m.cursor], order[i]);
+        return;
+    }
+    if (input_pressed & BTN_SELECTMENU) {
+        if (m.cursor == KC_DEFAULT) {
+            input_keys_default(keys);
+            sound_play(SOUND_MENU_SELECT);
+        } else if (m.cursor == KC_EXIT) {
+            m.state = STATE_OPTIONS;
+            m.timer = 0;
+            for (i = 0; i < VMS; i++)
+                m.vms[i].interrupt = 3;
+            m.cursor = OPT_KEYS;
+            sound_play(SOUND_MENU_CANCEL);
+            for (i = 0; i < KEYS; i++)
+                input_keys[i] = keys[i];
+        }
+    }
+}
+
+/* The button icons, our own: drawn with the GPU's primitives, in the pad's colours, centred on (x, y) in
+   screen pixels. dim halves them for the rows the cursor isn't on. */
+static u32 shade(u32 c, int dim)
+{
+    return dim ? (c >> 1) & 0x7F7F7F : c;
+}
+
+static void stroke(int x0, int y0, int x1, int y1, u32 c)    /* a 45-degree line, about 1.5 pixels wide */
+{
+    int dx = y1 > y0 ? 1 : -1;
+
+    tri(x0, y0, x0 + 1, y0, x1, y1, c, -1);
+    tri(x0 + 1, y0, x1 + 1, y1, x1, y1, c, -1);
+    (void)dx;
+}
+
+static void key_icon(int x, int y, u16 b, int dim)
+{
+    static char *label[] = { "L2", "R2", "L1", "R1" };
+    u32 face = shade(RGB(56, 56, 72), dim), edge = shade(RGB(112, 112, 136), dim);
+    int i;
+
+    if (b & (PAD_CROSS | PAD_CIRCLE | PAD_SQUARE | PAD_TRIANGLE)) {
+        ellipse(x, y, 6, 6, edge, edge, -1);
+        ellipse(x, y, 5, 5, face, face, -1);
+        if (b & PAD_CROSS) {
+            stroke(x - 3, y - 3, x + 2, y + 2, shade(RGB(128, 160, 255), dim));
+            stroke(x - 3, y + 2, x + 2, y - 3, shade(RGB(128, 160, 255), dim));
+        } else if (b & PAD_CIRCLE) {
+            ellipse(x, y, 3, 3, shade(RGB(255, 96, 96), dim), shade(RGB(255, 96, 96), dim), -1);
+            ellipse(x, y, 2, 2, face, face, -1);
+        } else if (b & PAD_SQUARE) {
+            rect(x - 3, y - 3, 6, 1, shade(RGB(255, 128, 208), dim), -1);
+            rect(x - 3, y + 2, 6, 1, shade(RGB(255, 128, 208), dim), -1);
+            rect(x - 3, y - 3, 1, 6, shade(RGB(255, 128, 208), dim), -1);
+            rect(x + 2, y - 3, 1, 6, shade(RGB(255, 128, 208), dim), -1);
+        } else {
+            tri(x, y - 4, x - 4, y + 3, x + 4, y + 3, shade(RGB(64, 224, 160), dim), -1);
+            tri(x, y - 1, x - 2, y + 2, x + 2, y + 2, face, -1);
+        }
+        return;
+    }
+    if (b & (PAD_START | PAD_SELECT)) {     /* the small oblong buttons, with their names */
+        rect(x - 15, y - 5, 31, 11, edge, -1);
+        rect(x - 14, y - 4, 29, 9, face, -1);
+        hud_print_fx(FX(2 * x - (b & PAD_START ? 22 : 27)), FX(2 * y - 5), b & PAD_START ? "START" : "SELECT",
+                     dim ? 0xFF909090 : 0xFFFFFFFF, FX(1) * 9 / 16);
+        return;
+    }
+    for (i = 0; i < 4; i++)                 /* the shoulders: L2 R2 L1 R1 are bits 8 to 11 */
+        if (b & (PAD_L2 << i)) {
+            rect(x - 8, y - 5, 17, 11, edge, -1);
+            rect(x - 7, y - 4, 15, 9, face, -1);
+            hud_print_fx(FX(2 * x - 12), FX(2 * y - 6), label[i], dim ? 0xFF909090 : 0xFFFFFFFF, FX(3) / 4);
+        }
+}
+
+static void arrow_icon(int x, int y, int dir)   /* the d-pad rows: fixed, always dimmed */
+{
+    u32 c = RGB(80, 80, 96);
+
+    if (dir == 0)
+        tri(x, y - 4, x - 4, y + 3, x + 4, y + 3, c, -1);
+    else if (dir == 1)
+        tri(x, y + 4, x - 4, y - 3, x + 4, y - 3, c, -1);
+    else if (dir == 2)
+        tri(x - 4, y, x + 3, y - 4, x + 3, y + 4, c, -1);
+    else
+        tri(x + 4, y, x - 3, y - 4, x - 3, y + 4, c, -1);
+}
+
+static void draw_keys(void)             /* where the PC shows two digits per row, from x 384 */
+{
+    static u16 order[] = { PAD_CROSS, PAD_CIRCLE, PAD_SQUARE, PAD_TRIANGLE, PAD_L1, PAD_R1, PAD_L2, PAD_R2,
+                           PAD_START, PAD_SELECT };
+    int r, i, x, y, k;
+
+    for (r = 0; r <= KC_SKIP; r++) {
+        y = 44 + 14 * r;
+        x = 204;
+        if (r >= KC_UP && r <= KC_RIGHT) {
+            arrow_icon(x, y, r - KC_UP);
+            continue;
+        }
+        k = key_row[r];
+        for (i = 0; i < 10; i++)
+            if (keys[k] & order[i]) {
+                key_icon(order[i] & (PAD_START | PAD_SELECT) ? x + 9 : x, y, order[i], r != m.cursor);
+                x += order[i] & (PAD_START | PAD_SELECT) ? 36 : order[i] & 0x0F00 ? 21 : 16;
+            }
     }
 }
 
@@ -669,6 +838,9 @@ int title_update(void)
     case STATE_CHAR:
         update_character();
         break;
+    case STATE_KEYS:
+        update_keys();
+        break;
     case STATE_PRACTICE:
         if (update_practice()) {
             m.loaded = 0;
@@ -740,4 +912,6 @@ void title_draw(void)                   /* MainMenu_OnDraw */
     }
     if (m.state == STATE_PRACTICE)
         draw_practice();
+    if (m.state == STATE_KEYS && m.timer > 20)
+        draw_keys();
 }

@@ -13,10 +13,11 @@
 #include "save.h"
 #include "config.h"
 #include "title.h"
+#include "input.h"
 
 #define NAME        "BASLUS-00000EOSD06"
 #define MAGIC       0x44534F45          /* 'EOSD' */
-#define VERSION     1
+#define VERSION     2
 #define ICON_FRAMES 3
 #define DATA_FRAME  (1 + ICON_FRAMES)
 
@@ -79,6 +80,7 @@ static void defaults(void)          /* the PC's, when score.dat and th06.cfg are
     save.music = MUSIC_WAV;
     save.sound = 1;
     save.difficulty = 1;            /* NORMAL */
+    input_keys_default(save.keys);
     for (s = 0; s < SAVE_SHOTS; s++)
         for (d = 0; d < SAVE_DIFFS; d++)
             for (k = 0; k < SAVE_SLOTS; k++) {
@@ -91,10 +93,14 @@ static void defaults(void)          /* the PC's, when score.dat and th06.cfg are
 
 static void apply(void)
 {
+    int i;
+
     cfg_lives = save.lives < 5 ? save.lives : DEFAULT_LIVES;
     cfg_bombs = save.bombs < 4 ? save.bombs : DEFAULT_BOMBS;
     cfg_music = save.music ? MUSIC_WAV : MUSIC_OFF;
     cfg_sound = save.sound != 0;
+    for (i = 0; i < KEYS; i++)
+        input_keys[i] = save.keys[i] & KEY_BUTTONS ? save.keys[i] & KEY_BUTTONS : input_keys[i];
     title_restore(save.difficulty, save.character, save.shot);
 }
 
@@ -136,6 +142,8 @@ int save_write(void)
     save.bombs = (u8)cfg_bombs;
     save.music = (u8)cfg_music;
     save.sound = (u8)cfg_sound;
+    for (i = 0; i < KEYS; i++)
+        save.keys[i] = input_keys[i];
     title_remember(&i, &n, &chk);
     save.difficulty = (u8)i;
     save.character = (u8)n;

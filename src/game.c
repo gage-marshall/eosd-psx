@@ -259,7 +259,7 @@ static void pause_update(void)
     u16 p = input_pad_pressed, menu = input_pressed;
     int r;
 
-    if (p & PAD_SELECT) {               /* test control: the next shot type, from the start */
+    if ((p & PAD_SELECT) && !(input_keys[KEY_MENU] & PAD_SELECT)) {     /* test control: the next shot type */
         game_restart = (player.shot + 1) & 3;   /* main loads it, off the scratchpad stack */
         return;
     }
@@ -270,7 +270,7 @@ static void pause_update(void)
         } else if (code_pos < 10)
             code_pos = (p & code[0]) ? 1 : 0;
     }
-    r = smenu_pause_update(menu, (p & PAD_START) != 0);
+    r = smenu_pause_update(menu, (menu & BTN_MENU) != 0);
     if (r == SMENU_RESUME) {
         paused = 0;
         if (code_pos == 10) {
@@ -338,20 +338,12 @@ void game_update(void)
         pause_update();
         return;
     }
-    if (input_pad_pressed & PAD_START) {
+    if (input_pressed & BTN_MENU) {
         paused = 1;
         code_pos = 0;
         smenu_pause_open();
         return;
     }
-    /* test controls, until items and the character select exist */
-    if ((input_pad_pressed & PAD_R2) && player_power < 128)
-        player_power = player_power < LEVEL_1 ? LEVEL_1 : (player_power + POWER_PER_LEVEL) & ~(POWER_PER_LEVEL - 1);
-    if ((input_pad_pressed & PAD_L2) && player_power > 0)
-        player_power = player_power <= POWER_PER_LEVEL ? (player_power > LEVEL_1 ? LEVEL_1 : 0)
-                                                       : (player_power - 1) & ~(POWER_PER_LEVEL - 1);
-    if (player_power > 128)
-        player_power = 128;
     if (msg_stage_end) {
         msg_stage_end = 0;
         if (game_practice) {            /* MSG_OPCODE_STAGE_END in practice: straight to the results */
