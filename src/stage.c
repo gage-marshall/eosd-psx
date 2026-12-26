@@ -102,6 +102,13 @@ static void camera(void)
     mat_pack((int *)rot, rot_packed);
 }
 
+static u8 songs[4];
+
+int stage_song(int k)               /* the stage's song k (0 its own, 1 the boss's): th06_NN, or 0 */
+{
+    return k >= 0 && k < 4 ? songs[k] : 0;
+}
+
 int stage_load(int stage)
 {
     static char name[] = "st/stage0.stb", sheet[] = "stg0bg";
@@ -117,6 +124,8 @@ int stage_load(int stage)
         return -1;
     }
     h = file;
+    for (k = 0; k < 4; k++)
+        songs[k] = ((u8 *)file)[28 + k];
     if ((h[1] >> 16) > 512 || (h[1] & 0xFFFF) > 64) {
         printf("stage: %s too big\n", name);
         return -1;

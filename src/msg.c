@@ -6,6 +6,8 @@
 #include "anm.h"
 #include "note.h"
 #include "banner.h"
+#include "music.h"
+#include "stage.h"
 
 #define MSG_MAX     10240
 #define BANK_MAX    (112 * 1024)            /* the largest, Extra's, is 105 KB */
@@ -235,13 +237,17 @@ void msg_update(void)
             break;
         case MSG_HALT:
             goto stay;
+        case MSG_MUSIC_FADE_OUT:  /* FadeOutMusic(4 seconds) */
+            music_fade(240);
+            break;
         case MSG_STAGE_END:
             msg_stage_end = 1;
             goto stay;
         case MSG_SKIPPABLE:
             skippable = ARG(0);
             break;
-        case MSG_MUSIC:         /* the song's title; the song itself comes with the music */
+        case MSG_MUSIC:         /* the boss's song, and its title */
+            music_play(stage_song(ARG(0)));
             banner_song(ARG(0));
             break;
         default:

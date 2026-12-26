@@ -5,7 +5,7 @@ The PC's file (Stage.hpp: StdRawHeader, StdRawObject, StdRawQuadBasic, StdRawIns
 holds floats; every geometry value in the seven stages is a whole number in 16 bits, so geometry
 becomes s16 and the camera script's numbers 16.16. Layout, little-endian, 4-byte aligned:
 
-    header  'STB0', u16 objects, quads, instances, ops; u32 offsets of each table
+    header  'STB0', u16 objects, quads, instances, ops; u32 offsets of each table; u8 songs[4] (th06_NN)
     object  s8 layer, u8 0, u16 first quad, u16 quad count, s16 pos[3], size[3], s16 0   (20 bytes)
     quad    s16 script, s16 pos[3], s16 size[2]                                         (12 bytes)
     inst    s16 object, s16 pos[3]                                                      (8 bytes)
@@ -63,7 +63,12 @@ def convert(d):
         if not -32768 <= v < 32768:
             raise ValueError(f'{v} out of 16 bits')
 
-    out = bytearray(b'STB0' + struct.pack('<4H', len(objects), len(quads), len(insts), len(ops)) + bytes(16))
+    songs = []
+    for i in range(4):          # StdRawHeader's songPaths, 'bgm/th06_NN.mid'
+        p = d[656 + 128 * i:656 + 128 * (i + 1)].split(b'\0')[0].decode('ascii', 'replace')
+        songs.append(int(p[9:11]) if p.startswith('bgm/th06_') else 0)
+    out = bytearray(b'STB0' + struct.pack('<4H', len(objects), len(quads), len(insts), len(ops)) + bytes(16) +
+                    bytes(songs))
     offs = []
     offs.append(len(out))
     for ob in objects:

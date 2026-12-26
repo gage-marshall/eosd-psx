@@ -7,6 +7,7 @@
 #include "title.h"
 #include "anm.h"
 #include "input.h"
+#include "music.h"
 
 #define VMS             80      /* MENU_VMS_TITLE_COUNT: title01-04's 27 + 4 + 3 + 46 scripts */
 #define SCRIPT_START    0x100   /* ANM_SCRIPT_TITLE01_START */
@@ -46,6 +47,8 @@ static int load_title(void)     /* LoadTitleAnm */
             anm_load("title04", 0x122) || anm_load_backdrop("title00"))
             return -1;
         m.loaded = 1;
+        if (music_track != 1)
+            music_play(1);              /* the title's song, th06_01 */
     }
     for (i = 0; i < VMS; i++) {
         anm_set_script(&m.vms[i], SCRIPT_START + i);

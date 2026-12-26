@@ -28,6 +28,7 @@
 #include "hud.h"
 #include "banner.h"
 #include "stage.h"
+#include "music.h"
 
 #define FIELD_X 16
 #define FIELD_Y 8
@@ -152,6 +153,7 @@ int game_load_stage(void)
         printf("game: no name banners\n");
     if (stage_load(stage))
         printf("game: no background\n");
+    music_play(stage_song(0));          /* GameManager's AddedCallback: the stage's song */
     spell_bg_state = 0;
     shake_dur = 0;
     region_x = FX(32);

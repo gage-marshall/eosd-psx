@@ -10,6 +10,7 @@
 #include "player.h"
 #include "game.h"
 #include "note.h"
+#include "music.h"
 
 void on_stack(void (*fn)(void), u32 *top);     /* scratch.s */
 
@@ -59,6 +60,7 @@ int main(void)
     input_init();
     anm_init();
     sound_init();
+    music_init();
     printf("eosd: up\n");
     for (;;) {
         if (input_poll())
@@ -80,6 +82,7 @@ int main(void)
         } else if (title_update() == TITLE_START)
             playing = !game_init(REIMU_A);
         sound_flush();                          /* the frame's sounds start together (PlaySounds) */
+        music_update();
         if (playing)
             frame_clear_area(16, 8, 192, 224);  /* the field: the panel round it stays from frame to frame */
         else
