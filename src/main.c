@@ -54,6 +54,7 @@ int main(void)
     static u32 lost_at[64];
     int i;
     u32 worst_cpu = 0, worst_gpu = 0, frames_played = 0, frames_slow = 0, frames_lost = 0;
+    u32 list_peak = 0, list_peak_at = 0;
     int playing = 0, loaded = 0, ending = 0;
 
     gpu_init();
@@ -122,6 +123,8 @@ int main(void)
             ending_draw();
         else
             title_draw();
+        if ((u32)prim_used() > list_peak)       /* the list's high water: PK_WORDS (build.sh) is sized by it */
+            list_peak = (u32)prim_used(), list_peak_at = input_frame;
         frame_end();
         if (frame_cpu_lines > worst_cpu)
             worst_cpu = frame_cpu_lines;
@@ -149,5 +152,6 @@ int main(void)
            (int)frames_slow, (int)frames_lost);
     printf("eosd: stopped at frame %d; worst frame: cpu %d lines, gpu %d lines (263 a frame)\n",
            (int)input_frame, (int)worst_cpu, (int)worst_gpu);
+    printf("eosd: the GPU list's most in a frame: %d words, at frame %d\n", (int)list_peak, (int)list_peak_at);
     return 0;
 }

@@ -841,31 +841,6 @@ static int add_flare(Bullet *b)
     return 1;
 }
 
-static void draw_flares(void)
-{
-    int i, k;
-    u32 a, rest, color;
-    Bullet *b;
-
-    for (i = 0; nflare && i < FLARE_SLOTS; i++) {
-        if (!flare_used[i])
-            continue;
-        flare_used[i] = 0;
-        nflare--;
-        b = flares[i].b;
-        color = b->vm.color;
-        if (flares[i].n > 1) {
-            a = color >> 24;
-            rest = 255 - a;                         /* what shows through one flare, of 255 */
-            for (k = 1; k < flares[i].n && rest; k++)
-                rest = rest * (255 - a) / 255;
-            b->vm.color = (255 - rest) << 24 | (color & 0xFFFFFF);
-        }
-        draw_one(b);
-        b->vm.color = color;
-    }
-}
-
 /* The common bullet, fired, opaque and white, written straight into the list: a batch of nodes made
    with prim_open, closed (prim_close) before anything else draws. */
 static u32 *bp, *bfirst, *blast;
@@ -940,11 +915,10 @@ static int draw_plain(Bullet *b)
 
 /* a despawning bullet, into the open batch: its fading, growing quad, additive with its colour scaled by
    alpha (as anm_draw_cached's VM_FAST_ALPHA), from its type's shared corners. 0 if it is not that kind */
-static int draw_despawn(Bullet *b)
+/* A fading bullet as anm_draw_cached draws one with VM_FAST_ALPHA: an additive quad, its colour alpha / 2,
+   from corners c of sprite s turned as the bullet; straight into the open batch. 0: not this case. */
+static int draw_addq(Bullet *b, AnmVm *vm, AnmSprite *s, AnmCorners *c)
 {
-    AnmVm *vm = b->dg >= 0 ? &dgroups[b->dg].vm : &b->vm;
-    AnmSprite *s = b->dg >= 0 ? anm_sprites[b->despawn_sprite] : vm->sprite;
-    AnmCorners *c = b->dg >= 0 ? &dcorners[b->dg] : &b->corners;
     u32 *p, a = vm->color >> 24, t1;
     s32 x, y, rot;
 
@@ -982,6 +956,50 @@ static int draw_despawn(Bullet *b)
     p[8] = s->tex_q3;
     anm_page = t1 >> 16;
     return 1;
+}
+
+static int draw_despawn(Bullet *b)
+{
+    if (b->dg >= 0)
+        return draw_addq(b, &dgroups[b->dg].vm, anm_sprites[b->despawn_sprite], &dcorners[b->dg]);
+    return draw_addq(b, &b->vm, b->vm.sprite, &b->corners);
+}
+
+/* a spawn flare on its own (draw_one's colour and flag, then draw_addq) */
+static int draw_spawn(Bullet *b)
+{
+    b->vm.color |= 0x00FFFFFF;
+    b->vm.flags |= VM_FAST_ALPHA;
+    return draw_addq(b, &b->vm, b->vm.sprite, &b->corners);
+}
+
+static void draw_flares(void)
+{
+    int i, k;
+    u32 a, rest, color;
+    Bullet *b;
+
+    for (i = 0; nflare && i < FLARE_SLOTS; i++) {
+        if (!flare_used[i])
+            continue;
+        flare_used[i] = 0;
+        nflare--;
+        b = flares[i].b;
+        color = b->vm.color;
+        if (flares[i].n > 1) {
+            a = color >> 24;
+            rest = 255 - a;                         /* what shows through one flare, of 255 */
+            for (k = 1; k < flares[i].n && rest; k++)
+                rest = rest * (255 - a) / 255;
+            b->vm.color = (255 - rest) << 24 | (color & 0xFFFFFF);
+        }
+        if (!bp || !draw_spawn(b)) {
+            batch_close();
+            draw_one(b);
+            batch_open(nflare + 1);
+        }
+        b->vm.color = color | 0x00FFFFFF;           /* as draw_one leaves it */
+    }
 }
 
 /* BulletManager_OnDraw: big bullets, then round small ones, then the other small ones, then pellets */
@@ -1031,17 +1049,23 @@ void bullets_draw(void)
                 bullet_stats[4]++;
                 continue;
             }
-            batch_close();
-            if (b->state >= BULLET_SPAWNING_FAST && b->state <= BULLET_SPAWNING_SLOW && add_flare(b)) {
-                bullet_stats[5]++;
-                continue;
+            if (b->state >= BULLET_SPAWNING_FAST && b->state <= BULLET_SPAWNING_SLOW) {
+                if (add_flare(b)) {                 /* stacked, drawn once at the layer's end */
+                    bullet_stats[5]++;
+                    continue;
+                }
+                if (bp && draw_spawn(b)) {
+                    bullet_stats[4]++;
+                    continue;
+                }
             }
+            batch_close();
             bullet_stats[3]++;
             draw_one(b);
             batch_open(layer_n[pass] - i);
         }
+        draw_flares();                              /* into the same batch, as far as it goes */
         batch_close();
-        draw_flares();
     }
 }
 

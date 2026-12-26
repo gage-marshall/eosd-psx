@@ -10,6 +10,10 @@ D=$R/${1:-src}
 NAME=$( [ -z "$1" ] && echo eosd || basename "$1" )
 [ -d "$D" ] || { echo "no $D" >&2; exit 1; }
 cd "$R/ice-fairy"
+# The SDK's GPU list: two halves of 20480 words (80 KB each, not its default 128 KB). The busiest frame
+# measured used 7307 (Stage 5, frame 3000: main.c prints the high water after a test run); 640 bullets, a
+# full effect pool, 512 items and the background together come to about 15000.
+SDK_CFLAGS=${SDK_CFLAGS--DPK_WORDS=40960}
 . psx/sdk/build.sh
 sdk_build
 O_PORT=$R/build

@@ -59,55 +59,6 @@ void fx_sincosmul(s32 *x, s32 *y, s32 rad, s32 m)
     *y = fxmul(fx_sin(ba), m);
 }
 
-/* 2^31 / sqrt(i 2^22) for i in 64..256: an inverse square root over [2^28, 2^30], interpolated */
-static u32 rsq[193];
-
-void fx_dir8_init(void)
-{
-    u32 i, n, r, b;
-
-    for (i = 64; i <= 256; i++) {
-        n = i << 22;                    /* sqrt of n, bit by bit */
-        r = 0;
-        for (b = 1u << 15; b; b >>= 1)
-            if ((r + b) * (r + b) <= n)
-                r += b;
-        rsq[i - 64] = (u32)(0x80000000u / r);
-    }
-}
-
-/* A speed-8 velocity along (dx, dy), as fx_sincosmul(fx_atan2(dy, dx), 8) without the angle: the vector
-   scaled to 14 significant bits, its squared length brought to [2^28, 2^30) by an even shift, and the
-   table's inverse square root. Within 0.002 pixels a frame of exact. */
-void fx_dir8(s32 *vx, s32 *vy, s32 dx, s32 dy)
-{
-    s32 ex, ey, m, n = 0, sh = 11;
-    u32 s, i, f, r;
-
-    if (!dx && !dy) {
-        *vx = 0;
-        *vy = 8 << 16;
-        return;
-    }
-    m = dx < 0 ? -dx : dx;
-    if ((dy < 0 ? -dy : dy) > m)
-        m = dy < 0 ? -dy : dy;
-    while (m >= 1 << 14)
-        m >>= 1, n++;
-    while (m < 1 << 13)
-        m <<= 1, n--;
-    ex = n >= 0 ? dx >> n : dx << -n;
-    ey = n >= 0 ? dy >> n : dy << -n;
-    s = (u32)(ex * ex + ey * ey);       /* [2^26, 2^29) */
-    if (s < 1u << 28)
-        s <<= 2, sh = 10;
-    i = (s >> 22) - 64;
-    f = (s >> 14) & 255;
-    r = (rsq[i] + (((s32)(rsq[i + 1] - rsq[i]) * (s32)f) >> 8)) >> 1;
-    *vx = (ex * (s32)r) >> sh;
-    *vy = (ey * (s32)r) >> sh;
-}
-
 /* atan of 0..1 (16.16) from the table, interpolated */
 static s32 atan01(u32 r)
 {

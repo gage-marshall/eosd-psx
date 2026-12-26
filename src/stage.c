@@ -42,6 +42,7 @@ static Inst *insts;
 static Op *ops;
 static int nobj, ninst, nops, loaded;
 u32 stage_tv, stage_tr, stage_te, stage_n;
+#define ACC(v, k)   do { u32 d_ = (T1 - (u32)(k)) & 0xFFFF; if (d_ < 2000) v += d_; } while (0)  /* T1 may reset */
 #define T1  (*(volatile u32 *)0x1F801110)
 static AnmVm vms[MAX_SCRIPTS];
 static u32 vm_stamp[MAX_SCRIPTS];
@@ -530,7 +531,7 @@ static void draw_object(Obj *o, Inst *in)
     (void)o;
     i = (int)T1;
     gte_rtpt(cverts + cvert_at[in->obj], sxy, sz, (n * 4 + 2) / 3 * 3);
-    stage_tr += (T1 - (u32)i) & 0xFFFF;
+    ACC(stage_tr, i);
     if (obj_white[in->obj]) {
         ec.sxy = sxy, ec.sz = sz, ec.uv = cuv + p0, ec.rgb = crgb + p0, ec.n = n, ec.fog = fogtab;
         ec.lo_x = lo_x, ec.hi_x = hi_x, ec.lo_y = lo_y, ec.hi_y = hi_y;
@@ -652,19 +653,19 @@ void stage_draw(void)
             /* this copy: T + R * its position; wholly beyond the fog, or behind the eye, not drawn */
             tz = t[2] + ((rot[6] * in->pos[0] + rot[7] * in->pos[1] + rot[8] * in->pos[2]) >> 12);
             if (tz - obj_reach[in->obj] > far || tz + obj_reach[in->obj] < NEAR_Z) {
-                stage_tv += (T1 - (u32)k) & 0xFFFF;
+                ACC(stage_tv, k);
                 continue;
             }
             gte_set_rt(rot_packed,
                        t[0] + ((rot[0] * in->pos[0] + rot[1] * in->pos[1] + rot[2] * in->pos[2]) >> 12),
                        t[1] + ((rot[3] * in->pos[0] + rot[4] * in->pos[1] + rot[5] * in->pos[2]) >> 12), tz);
             if (visible(o)) {
-                stage_tv += (T1 - (u32)k) & 0xFFFF;
+                ACC(stage_tv, k);
                 k = (int)T1;
                 draw_object(o, in);
-                stage_te += (T1 - (u32)k) & 0xFFFF;
+                ACC(stage_te, k);
             } else
-                stage_tv += (T1 - (u32)k) & 0xFFFF;
+                ACC(stage_tv, k);
         }
     if (window) {
         p = prim(1);

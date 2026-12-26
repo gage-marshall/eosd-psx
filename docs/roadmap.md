@@ -323,6 +323,19 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
   53, effect draw 72 to 47, bullet draw (lasers included) 70 to 53; frames 0-7160 lost 260 to 17, and
   0-9000 694 to 30. `run_ecl`'s frame went from 272 bytes to 184 (the laser and
   enemy-creation instructions' locals moved out).
+- **Spawn flares in streams** (Sakuya's knives, Stage 5): bullets fired one after another spawn a pixel or
+  two apart at different points of their fade, so their flares don't stack, and each went the long way
+  (`draw_one`). A faint flare is the same additive quad a fading-out bullet is (`draw_addq`), so lone and
+  stacked flares now go into the open bullet batch; stacking is tried before the batch is closed (a
+  closed batch sent the next plain bullet the long way too). Stage 5 Normal, frames 0-2900: 112 TV frames
+  lost to 69, the frame at 2900 pixel-identical.
+- **Memory.** The SDK's GPU list was 256 KB (two pipelined halves); the busiest frame measured used 7,300
+  words. `build.sh` sets 80 KB halves (`SDK_CFLAGS=-DPK_WORDS=40960`): 96 KB back, the program now ending
+  near 0x801D8000. `main.c` prints the list's high water after a test run.
+- **Stage 5's background** is the steady cost there: 145 copies of its objects, 36 near enough to test and
+  16 visible, 125 quads with the fog pass: 70-78 lines a frame. The cull's eight-corner test runs cold in
+  the I-cache for each copy. (Its timers dropped readings across a counter reset only from now on: the
+  earlier cull numbers in test output were unreliable.)
 - Measuring: `padscript.py --window=A-B` averages each part of the frame over frames A to B, and counts
   which path each bullet took (C, the packer, flares) in the window and in the worst frame.
 
