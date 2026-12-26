@@ -5,8 +5,8 @@
  * VRAM: the SDK's framebuffers take x 0-319, y 0-479, and its font x 640. The backdrop (16bpp, 320x240)
  * goes at (320, 0). Sheets (8bpp, up to 256x256 texels) go in the texture pages at x 768 and 896,
  * y 0 and 256, each page split in a left and a right half (u 0-127, 128-255) filled top down. CLUTs take
- * rows 480-511 in two columns (x 0 and 256): sheets from the first row on, tinted copies (colour op
- * add) from the last row back.
+ * rows 480-511 in three columns (x 0, 256 and 512): sheets from the first row on, tinted copies (colour
+ * op add) from the last row back. The dialogue's text lines and their CLUTs sit at (384, 256) (msg.c).
  *
  * Alpha: a sprite drawn normally is opaque at alpha 192 and up, at 50% (its fade CLUT) from 64, and not
  * drawn below that; additive sprites scale their vertex colour by alpha, which is exact.
@@ -25,7 +25,7 @@
 #define DITHER_PAGE ((DITHER_X / 64) | (DITHER_Y / 256) << 4)     /* 4bpp */
 #define DITHER_CLUT(n)  ((u16)((DITHER_X + 16 * (n)) / 16 | (DITHER_Y + 8) << 6))
 
-#define CLUT_ROWS   64
+#define CLUT_ROWS   96
 #define TINT_ROWS   16
 
 #define LOADBUF     (160 * 1024)

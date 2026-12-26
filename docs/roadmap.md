@@ -184,6 +184,16 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
   one tile); the screen shake (the PC moves the game's viewport: here the region's origin moves by half
   that and the clip follows; the bullet packer takes the origin from its context, checked pixel for
   pixel).
+- **Dialogue, done (Stage 1 checked):** text in English from the player's thcrap patch, in its OFL font
+  Touhou Biolinum at 11 px (chosen on the TV over 8 and 10; the PC's 15 px is 7.5 here and illegible).
+  `tools/msgtext.py` renders each line at build time (4x, box-filtered, 3 alpha levels, the PC's
+  shadow) to a 4bpp bank, gen/msg/msgN.txb, and the converted script names a line by its index.
+  thcrap keys a box by its first line's time and order (`135_0`, intro lines `135_h1_0`); every line of
+  all 7 stages matched. Run the converter with `--thcrap DIR` or `$EOSD_THCRAP`. At run time msg.c
+  uploads a line to one of four VRAM slots and draws it with a text CLUT whose entries carry their own
+  50% (STP) bit. The box is wider and taller than the PC's (180x28 against 144x24 at half scale) to
+  hold 11 px lines; lines in stages 4-6 run to 204 px and will need squeezing. Portraits load per stage
+  (Gui::LoadMsg's sheets); CLUTs now have three columns at y 480 (96 rows) to hold them.
 - **Sound effects, done:** the 26 WAVs become one SPU ADPCM bank (`tools/sfx.py`, 354 KB, in gen/),
   uploaded in 16 KB pieces at start. `src/sound.c` keeps the PC's rules: 32 sounds, each its own
   recording and volume (g_SoundEffects, centibels to linear), restarting itself on its own voice; at

@@ -139,7 +139,7 @@ int game_load_stage(void)
         printf("game: no stage %d\n", stage);
         return -1;
     }
-    if (msg_load(stage))
+    if (msg_load(stage, shot_type / 2))
         return -1;
     spell_bg_state = 0;
     shake_dur = 0;
@@ -468,6 +468,8 @@ void game_draw(void)
     bullets_draw();
     PROF(11);
     prof_frame();
+    clip_rect(FIELD_X, FIELD_Y, FIELD_W, FIELD_H);     /* the Gui's, unshaken */
+    msg_draw();
     clip_rect(0, 0, 320, 240);
     text(216, 16, shot_names[player.shot], 1, 0x808080, 0x808080, 0);
     stat(28, "score", gui_score);
@@ -483,8 +485,6 @@ void game_draw(void)
         text(216, 148, "invincible", 1, 0x80A0FF, 0x80A0FF, 0);
     if (extend_flash && (extend_flash & 8))
         text(216, 160, "Extend!", 1, RGB(240, 208, 64), RGB(240, 208, 64), 0);
-    if (msg_active() && msg_stage_finished == 0)    /* the words come with the HUD (phase 5) */
-        text(FIELD_X + 8, FIELD_Y + FIELD_H - 14, "(dialogue)  x next  select skips", 1, 0x707070, 0x707070, 0);
     if (msg_stage_finished)
         draw_stage_clear();
     if (retry_state)

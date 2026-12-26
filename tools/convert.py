@@ -62,6 +62,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import anm as anmlib
 import ecl
 import msg
+import msgtext
 import sfx
 
 LEVEL_EDGES = (1 / 16, 0.25, 0.75)          # alpha level boundaries: none | faint | half | opaque
@@ -500,6 +501,8 @@ def main():
     here = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
     ap.add_argument('--game', default=os.path.join(here, 'game'))
     ap.add_argument('--out', default=os.path.join(here, 'gen'))
+    ap.add_argument('--thcrap', default=os.environ.get('EOSD_THCRAP'),
+                    help="the player's thcrap folder, for the English dialogue and its font (or $EOSD_THCRAP)")
     ap.add_argument('names', nargs='*')
     a = ap.parse_args()
     os.makedirs(os.path.join(a.out, 'anm'), exist_ok=True)
@@ -537,11 +540,19 @@ def main():
         name = os.path.splitext(os.path.basename(path))[0]
         if want and name not in want:
             continue
-        data, warnings = msg.convert(open(path, 'rb').read())
+        raw = open(path, 'rb').read()
+        if a.thcrap:            # the English patch's lines, rendered (tools/msgtext.py)
+            lang, fontpath = msgtext.patch_files(a.thcrap)
+            data, bank, warnings, widest = msgtext.convert(raw, msgtext.load_jdiff(lang, name), fontpath)
+            open(os.path.join(a.out, 'msg', name + '.txb'), 'wb').write(bank)
+        else:
+            data, warnings = msg.convert(raw)
+            bank, widest = b'', 0
+            warnings.append('no --thcrap: no text')
         for w in warnings:
             print(f'{name}: {w}')
         open(os.path.join(a.out, 'msg', name + '.msg'), 'wb').write(data)
-        print(f'{name:10} dialogue      {len(data):6} bytes')
+        print(f'{name:10} dialogue      {len(data):6} bytes, text {len(bank):6} bytes, widest line {widest}')
     if not want or 'sfx' in want:
         n = sfx.build(a.game, os.path.join(a.out, 'sfx.bin'))
         print(f'{"sfx":10} sounds        {n:6} bytes')
