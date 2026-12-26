@@ -56,7 +56,8 @@ static int clut_used;
 static struct { u16 src; u16 clut; u32 rgb; } tints[TINT_ROWS];
 static int tint_count, tint_next;
 
-static u32 cur_page;
+u32 anm_page;                       /* the texture page and blend bits the list has set */
+#define cur_page anm_page
 
 #define U16AT(p, o) (*(u16 *)((u8 *)(p) + (o)))
 #define U32AT(p, o) (*(u32 *)((u8 *)(p) + (o)))
@@ -701,31 +702,74 @@ static void quad_prim(int *xy, AnmSprite *s, u16 clut, u32 vcol, u32 abr)
     cur_page = page;
 }
 
+/* a textured quad's 9 words at p, corners: top left, top right, bottom left, bottom right */
+static void quad_words(u32 *p, int *xy, AnmSprite *s, u16 clut, u32 vcol, u32 abr)
+{
+    u32 page = s->tpage | abr << 5;
+    int u0 = s->u, v0 = s->v, u1 = s->u + s->w, v1 = s->v + s->h;
+
+    if (u1 > 255)
+        u1 = 255;
+    if (v1 > 255)
+        v1 = 255;
+    p[0] = 0x2E000000 | vcol;                       /* textured quad, semi-transparent, modulated */
+    p[1] = XY(xy[0], xy[1]);
+    p[2] = (u32)clut << 16 | v0 << 8 | u0;
+    p[3] = XY(xy[2], xy[3]);
+    p[4] = page << 16 | v0 << 8 | u1;
+    p[5] = XY(xy[4], xy[5]);
+    p[6] = v1 << 8 | u0;
+    p[7] = XY(xy[6], xy[7]);
+    p[8] = v1 << 8 | u1;
+}
+
+/* a textured rectangle's 5 words at p, its page first */
+static void rect_words(u32 *p, int x, int y, AnmSprite *s, u16 clut, u32 vcol, u32 abr)
+{
+    p[0] = 0xE1000000 | s->tpage | abr << 5 | 1 << 10;
+    p[1] = 0x66000000 | vcol;                       /* textured rectangle, semi-transparent, modulated */
+    p[2] = XY(x, y);
+    p[3] = (u32)clut << 16 | s->v << 8 | s->u;
+    p[4] = (u32)s->h << 16 | s->w;
+}
+
+/* a sprite pass in one node: optionally a mask mode first (mode + 1; 0 for none), then the primitive */
+static void pass(int quad, int *xy, AnmSprite *s, u16 clut, u32 vcol, u32 abr, int mask)
+{
+    int k = mask ? 1 : 0;
+    u32 *p = pr((quad ? 9 : 5) + k);
+
+    if (k)
+        p[0] = 0xE6000000 | (u32)(mask - 1);
+    if (quad)
+        quad_words(p + k, xy, s, clut, vcol, abr);
+    else
+        rect_words(p + k, xy[0], xy[1], s, clut, vcol, abr);
+    cur_page = s->tpage | abr << 5;
+}
+
+/* dither_mask's commands, then the mask check on, as one node */
+static void dither_node(int x0, int y0, int x1, int y1, int n)
+{
+    u32 *p = pr(9);
+
+    p[0] = 0xE6000001;                              /* set the mask bit */
+    p[1] = 0xE2000000 | 31 | 31 << 5 | (DITHER_Y / 8) << 15;    /* window: 8x8 at the pattern */
+    p[2] = 0xE1000000 | DITHER_PAGE | 1 << 5 | 1 << 10;
+    p[3] = 0x67000000;                              /* textured rectangle, semi-transparent, raw */
+    p[4] = XY(x0, y0);
+    p[5] = (u32)DITHER_CLUT(n) << 16 | (y0 & 255) << 8 | (x0 & 255);
+    p[6] = (u32)(y1 - y0) << 16 | (u32)(x1 - x0);
+    p[7] = 0xE2000000;
+    p[8] = 0xE6000002;                              /* check it */
+    cur_page = DITHER_PAGE | 1 << 5;
+}
+
 static void mask_mode(u32 bits)                     /* GP0(E6): 1 sets the mask bit, 2 checks it */
 {
     u32 *p = pr(1);
 
     p[0] = 0xE6000000 | bits;
-}
-
-/* Mark n of every 16 pixels (an 8x8 ordered pattern, fixed to the screen) in a rectangle with the
-   mask bit, leaving their colour alone: black added, in a texture window that repeats the pattern. */
-static void dither_mask(int x0, int y0, int x1, int y1, int n)
-{
-    u32 *p;
-
-    mask_mode(1);
-    p = pr(1);
-    p[0] = 0xE2000000 | 31 | 31 << 5 | (DITHER_Y / 8) << 15;    /* window: 8x8 at the pattern */
-    set_page(DITHER_PAGE | 1 << 5);
-    p = pr(4);
-    p[0] = 0x67000000;                              /* textured rectangle, semi-transparent, raw */
-    p[1] = XY(x0, y0);
-    p[2] = (u32)DITHER_CLUT(n) << 16 | (y0 & 255) << 8 | (x0 & 255);
-    p[3] = (u32)(y1 - y0) << 16 | (u32)(x1 - x0);
-    p = pr(1);
-    p[0] = 0xE2000000;
-    mask_mode(2);
 }
 
 /* Draw a VM's sprite at the rectangle or quad worked out by the callers. Additive sprites scale their
@@ -793,30 +837,20 @@ static void emit(AnmVm *vm, int quad, int *xy)
         if (x1 - x0 > 1023 || y1 - y0 > 511)
             n = 0;                                  /* too big for one rectangle: drawn unmixed */
     }
+    /* each pass one node, the mask commands folded in: the GPU list's calls are the cost here */
     if (a < 128 || n >= 16) {                       /* the 50% sprite, on the pixels left unmarked */
         if (n && n < 16)
-            dither_mask(x0, y0, x1, y1, n);
-        if (quad)
-            quad_prim(xy, s, cl[2], vcol, abr);
-        else
-            rect_prim(xy[0], xy[1], s, cl[2], vcol, abr);
+            dither_node(x0, y0, x1, y1, n);
+        pass(quad, xy, s, cl[2], vcol, abr, 0);
+        if (n && n < 16)
+            mask_mode(0);
     } else {                                        /* opaque where unmarked, then 50% over it all */
         if (n)
-            dither_mask(x0, y0, x1, y1, n);
-        if (quad)
-            quad_prim(xy, s, cl[0], vcol, abr);
-        else
-            rect_prim(xy[0], xy[1], s, cl[0], vcol, abr);
-        if (n) {
-            mask_mode(0);
-            if (quad)
-                quad_prim(xy, s, cl[2], vcol, abr);
-            else
-                rect_prim(xy[0], xy[1], s, cl[2], vcol, abr);
-        }
+            dither_node(x0, y0, x1, y1, n);
+        pass(quad, xy, s, cl[0], vcol, abr, 0);
+        if (n)
+            pass(quad, xy, s, cl[2], vcol, abr, 1);     /* mask mode 0 first */
     }
-    if (n)
-        mask_mode(0);
 }
 
 #define RND(v)  (((v) + 0x8000) >> 16)              /* 16.16 to the nearest whole */
@@ -908,46 +942,72 @@ int anm_draw_fast(AnmVm *vm)
     return 0;
 }
 
+/* a sprite's quad corners from its centre, in 16ths of a PSX pixel, as anm_draw_2d_rotated works them */
+void anm_corners(AnmVm *vm, AnmCorners *c)
+{
+    AnmSprite *s = vm->sprite;
+    s32 hw, hh, sn, cs, cx, cy;
+    int i;
+
+    c->rot = vm->rot[2];
+    c->spr = s;
+    c->sx = vm->sx;
+    c->sy = vm->sy;
+    hw = RND((s->pw * vm->sx) >> 1) * 8;
+    hh = RND((s->ph * vm->sy) >> 1) * 8;
+    sn = isin14(vm->rot[2]);
+    cs = icos14(vm->rot[2]);
+    for (i = 0; i < 4; i++) {
+        cx = i & 1 ? hw : -hw;
+        cy = i & 2 ? hh : -hh;
+        c->d[2 * i] = (s16)((cx * cs + cy * sn) >> 14);
+        c->d[2 * i + 1] = (s16)((cy * cs - cx * sn) >> 14);
+    }
+}
+
+/* A bullet's sprite as a quad from corners kept until it turns, scales or changes sprite. Two kinds come
+   this way: opaque white (normal blend), and the spawn flares and fade-outs (VM_FAST_ALPHA, white, not
+   opaque), drawn additively with their colour scaled by alpha: exact over black, a little bright over
+   light backgrounds. Anything else, and unrotated
+   unscaled sprites, go the other ways. */
 int anm_draw_cached(AnmVm *vm, AnmCorners *c)
 {
     AnmSprite *s = vm->sprite;
     s32 x, y, hw, hh, sn, cs, cx, cy;
-    u32 *p;
+    u32 *p, f = vm->flags, a = vm->color >> 24, vcol = 0x808080, t0, t1;
     int i;
 
-    if (vm->rot[2] == 0 || vm->color != 0xFFFFFFFF ||
-        (vm->flags & (VM_VISIBLE | VM_VISIBLE_OVR | VM_ADDITIVE | VM_COLOR_ADD | VM_ANCHOR_LEFT |
-                      VM_ANCHOR_TOP | VM_FAST_ALPHA)) != (VM_VISIBLE | VM_VISIBLE_OVR) || !s)
+    if (!s || (f & (VM_VISIBLE | VM_VISIBLE_OVR | VM_ADDITIVE | VM_COLOR_ADD | VM_ANCHOR_LEFT |
+                    VM_ANCHOR_TOP)) != (VM_VISIBLE | VM_VISIBLE_OVR) || (vm->color & 0xFFFFFF) != 0xFFFFFF)
         return anm_draw_fast(vm);
-    if (c->rot != vm->rot[2] || c->spr != s || c->sx != vm->sx || c->sy != vm->sy) {
-        c->rot = vm->rot[2];                        /* as anm_draw_2d_rotated works them out */
-        c->spr = s;
-        c->sx = vm->sx;
-        c->sy = vm->sy;
-        hw = RND((s->pw * vm->sx) >> 1) * 8;
-        hh = RND((s->ph * vm->sy) >> 1) * 8;
-        sn = isin14(vm->rot[2]);
-        cs = icos14(vm->rot[2]);
-        for (i = 0; i < 4; i++) {
-            cx = i & 1 ? hw : -hw;
-            cy = i & 2 ? hh : -hh;
-            c->d[2 * i] = (s16)((cx * cs + cy * sn) >> 14);
-            c->d[2 * i + 1] = (s16)((cy * cs - cx * sn) >> 14);
-        }
+    if (f & VM_FAST_ALPHA && a < 255) {
+        if (!a)
+            return -1;
+        a = (a * 257) >> 9;                         /* x / 255 * 128 */
+        vcol = a << 16 | a << 8 | a;
+        t0 = s->tex_rect + (64 << 16);              /* the additive CLUT */
+        t1 = s->tex_q1 | 1 << 21;                   /* blend mode 1: B + F */
+    } else if (a != 255 || (vm->rot[2] == 0 && vm->sx == FX(1) && vm->sy == FX(1))) {
+        return anm_draw_fast(vm);
+    } else {
+        t0 = s->tex_rect;
+        t1 = s->tex_q1;                             /* carries the texture page: normal blend */
     }
+    if (c->rot != vm->rot[2] || c->spr != s || c->sx != vm->sx || c->sy != vm->sy)
+        anm_corners(vm, c);
     x = RND(vm->pos[0]) * 8 + 8;
     y = RND(vm->pos[1]) * 8 + 8;
     p = pr(9);
-    p[0] = 0x2E808080;                              /* textured quad, semi-transparent, modulated */
+    p[0] = 0x2E000000 | vcol;                       /* textured quad, semi-transparent, modulated */
     p[1] = XY((x + c->d[0]) >> 4, (y + c->d[1]) >> 4);
-    p[2] = s->tex_rect;
+    p[2] = t0;
     p[3] = XY((x + c->d[2]) >> 4, (y + c->d[3]) >> 4);
-    p[4] = s->tex_q1;                               /* carries the texture page: normal blend */
+    p[4] = t1;
     p[5] = XY((x + c->d[4]) >> 4, (y + c->d[5]) >> 4);
     p[6] = s->tex_q2;
     p[7] = XY((x + c->d[6]) >> 4, (y + c->d[7]) >> 4);
     p[8] = s->tex_q3;
-    cur_page = s->tpage;
+    cur_page = t1 >> 16;
     return 0;
 }
 

@@ -166,8 +166,30 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
   flares (big, faint, short-lived) draw additively with their colour scaled by alpha, one primitive
   instead of a dithered pair (exact over dark backgrounds); opaque unrotated sprites take a short path;
   the bullet layers are sorted in one walk; each bullet keeps its rotated corners until it turns (checked
-  pixel for pixel against the long way). **Next:** the bullet update and draw, and bullet spawning (200 at
-  once in a burst), in assembly.
+  pixel for pixel against the long way).
+- **Performance, done (measured on Lunatic, invincible, the whole stage):** TV frames lost to slowdown
+  went from 569 to 82, nearly all of those in a bomb during Rumia's fight; the worst frame from 719 lines
+  of CPU to 277. What did it, biggest first:
+  - **The C stack in the scratchpad** (`src/scratch.s`, `on_stack`): with no data cache, every spill,
+    saved register and call frame costs a trip to RAM; on the scratchpad, one cycle. The frame's update
+    and draw run there. Stage 1 with a bomb reaches 772 of 992 bytes; below the scratchpad is the
+    expansion port (the board), so a canary in its last 128 bytes is checked every frame.
+  - **Pipelining:** the GPU draws a frame while the CPU makes the next (before, the frame cost the sum).
+  - **The common bullet by hand** (`src/bulletasm.s`): fired bullets without moving extras moved and
+    tested against the player, and plain ones written into the list, each stopping at the first bullet
+    it cannot finish for the C to take. Pixel for pixel the same as the C. Offsets checked at start.
+  - **The C's quick tests:** a fired bullet is tested against the player's graze box inline before any
+    call (the calls looped over the bomb regions for every bullet, every frame); the spawn-effect bits
+    no longer send bullets the long way.
+  - **Flares and fade-outs** stacked where they coincide (one draw at the stack's alpha) and drawn
+    additively, from kept corners; dithered sprites' mask commands folded into two or three list nodes.
+- **What costs now** (Rumia on Lunatic, 392 bullets): turning bullets the long way (~1,000 cycles each:
+  a sine, a cosine and two divisions a frame), the C loop's own share, the player's homing amulets
+  (they turn every frame), effects. A bomb on a full screen (every bullet to a star at once) still costs
+  about 50 TV frames.
+- **Measuring:** the game's profile prints at a pad script's stop: the worst frame by part, and frames
+  lost to slowdown per 250-frame stretch. Root counter 2 counts CPU cycles for closer looks (the 16-bit
+  counter wraps at 65,536: count in eighths for anything longer).
 - **Constant alpha below 50% shows as a stipple grid** (the dither, made to hide fades, is permanent on
   a sprite that stays faint; e.g. Reimu A's homing amulets). To decide: keep it, or draw such sprites
   additively with scaled colour like the spawn flares (smooth, but too bright over a light background).

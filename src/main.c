@@ -9,26 +9,72 @@
 #include "player.h"
 #include "game.h"
 
+void on_stack(void (*fn)(void), u32 *top);     /* scratch.s */
+
+/* The frame's C runs on a stack in the scratchpad: 1 KB, as fast as a register, where main RAM has no
+   data cache, so every spill and call frame costs less. Stage 1 with a bomb reaches 772 bytes of the
+   992 it has. Below the scratchpad is the expansion port (the board): a stack that ran past its end
+   would write there, so its last 128 bytes carry a canary, checked after every update and draw, to
+   say so while there is still room. */
+#define SCRATCH     ((volatile u32 *)0x1F800000)
+#define CANARY      0x5A5A5A5A
+#define CANARY_WORDS 32
+#define on_scratch(fn)  on_stack(fn, (u32 *)0x1F800400)
+
+static void canary_set(void)
+{
+    int i;
+
+    for (i = 0; i < CANARY_WORDS; i++)
+        SCRATCH[i] = CANARY;
+}
+
+static void canary_check(char *where)
+{
+    static int told;
+    int i;
+
+    for (i = 0; i < CANARY_WORDS; i++)
+        if (SCRATCH[i] != CANARY) {
+            if (!told)
+                printf("eosd: the %s's stack came within %d bytes of the scratchpad's end\n", where, 4 * i);
+            told = 1;
+            canary_set();
+            return;
+        }
+}
+
 int main(void)
 {
-    u32 worst_cpu = 0, worst_gpu = 0;
+    static u32 lost_at[64];
+    int i;
+    u32 worst_cpu = 0, worst_gpu = 0, frames_played = 0, frames_slow = 0, frames_lost = 0;
     int playing = 0;
 
     gpu_init();
+    canary_set();
+    gpu_pipeline(1);            /* the GPU draws a frame while the CPU makes the next */
     input_init();
     anm_init();
     printf("eosd: up\n");
     for (;;) {
         if (input_poll())
             break;
-        if (playing)
-            game_update();
-        else if (title_update() == TITLE_START)
+        if (playing) {
+            on_scratch(game_update);            /* the frame's C on a stack in the scratchpad */
+            canary_check("update");
+            if (game_restart >= 0) {
+                game_init(game_restart);
+                game_restart = -1;
+            }
+        } else if (title_update() == TITLE_START)
             playing = !game_init(REIMU_A);
         frame_begin(RGB(0, 0, 0));
         anm_frame_begin();
-        if (playing)
-            game_draw();
+        if (playing) {
+            on_scratch(game_draw);
+            canary_check("draw");
+        }
         else
             title_draw();
         frame_end();
@@ -36,9 +82,23 @@ int main(void)
             worst_cpu = frame_cpu_lines;
         if (frame_gpu_lines > worst_gpu)
             worst_gpu = frame_gpu_lines;
+        if (playing) {
+            frames_played++;
+            if (frame_flip_lines > 263 + 131) {     /* shown for two TV frames or more: slowdown */
+                frames_slow++;
+                frames_lost += (frame_flip_lines + 131) / 263 - 1;
+                if (input_frame / 250 < 64)
+                    lost_at[input_frame / 250] += (frame_flip_lines + 131) / 263 - 1;
+            }
+        }
     }
     if (playing)
         game_debug();
+    for (i = 0; i < 64; i++)
+        if (lost_at[i])
+            printf("  frames %d-%d: %d lost\n", i * 250, i * 250 + 249, (int)lost_at[i]);
+    printf("eosd: %d frames played, %d slow, %d TV frames lost to slowdown\n", (int)frames_played,
+           (int)frames_slow, (int)frames_lost);
     printf("eosd: stopped at frame %d; worst frame: cpu %d lines, gpu %d lines (263 a frame)\n",
            (int)input_frame, (int)worst_cpu, (int)worst_gpu);
     return 0;

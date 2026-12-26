@@ -8,10 +8,83 @@
 #include "item.h"
 #include "gm.h"
 
+#define RND(v)  (((v) + 0x8000) >> 16)              /* 16.16 to the nearest whole, as anm.c */
+
+
 #define REGION_X    FX(32)
 #define REGION_Y    FX(16)
 #define REGION_W    FX(384)
 #define REGION_H    FX(448)
+
+typedef struct { s32 hx0, hy0, hx1, hy1, done; } MoveCtx;
+typedef struct { u32 *p, *last, page; } PackCtx;
+Bullet *bullets_move_s(Bullet *b, Bullet *end, MoveCtx *m);        /* bulletasm.s */
+int bullets_pack_s(Bullet **list, int n, PackCtx *c);
+
+#define OFS(t, f)   ((int)(u32)&((t *)0)->f)
+
+/* the offsets bulletasm.s is written for: 0 if they hold */
+int bullets_asm_check(void)
+{
+    static int want[] = {
+        292, 200, 204, 208, 212, 248, 268, 272, 280, 282, 286, 289, 168, 172, 176, 180, 184,
+        8, 24, 28, 56, 120, 124, 148, 4, 6, 14, 20, 24, 28, 32, 36
+    };
+    int have[32], i;
+
+    have[0] = sizeof(Bullet);
+    have[1] = OFS(Bullet, x);
+    have[2] = OFS(Bullet, y);
+    have[3] = OFS(Bullet, vx);
+    have[4] = OFS(Bullet, vy);
+    have[5] = OFS(Bullet, timer);
+    have[6] = OFS(Bullet, gw);
+    have[7] = OFS(Bullet, gh);
+    have[8] = OFS(Bullet, ex_flags);
+    have[9] = OFS(Bullet, oob);
+    have[10] = OFS(Bullet, state);
+    have[11] = OFS(Bullet, grazed);
+    have[12] = OFS(Bullet, corners.rot);
+    have[13] = OFS(Bullet, corners.sx);
+    have[14] = OFS(Bullet, corners.sy);
+    have[15] = OFS(Bullet, corners.spr);
+    have[16] = OFS(Bullet, corners.d[0]);
+    have[17] = OFS(AnmVm, rot[2]);
+    have[18] = OFS(AnmVm, sx);
+    have[19] = OFS(AnmVm, sy);
+    have[20] = OFS(AnmVm, color);
+    have[21] = OFS(AnmVm, ip);
+    have[22] = OFS(AnmVm, sprite);
+    have[23] = OFS(AnmVm, flags);
+    have[24] = OFS(AnmSprite, pw);
+    have[25] = OFS(AnmSprite, ph);
+    have[26] = OFS(AnmSprite, tpage);
+    have[27] = OFS(AnmSprite, tex_rect);
+    have[28] = OFS(AnmSprite, size_rect);
+    have[29] = OFS(AnmSprite, tex_q1);
+    have[30] = OFS(AnmSprite, tex_q2);
+    have[31] = OFS(AnmSprite, tex_q3);
+    for (i = 0; i < 32; i++)
+        if (have[i] != want[i]) {
+            printf("bulletasm.s: offset %d is %d, written for %d\n", i, have[i], want[i]);
+            return -1;
+        }
+    if (OFS(Bullet, vm) != 0 || EX_MOVES != 0xDF1 || REGION_X != FX(32) || REGION_Y != FX(16) ||
+        REGION_W != FX(384) || REGION_H != FX(448)) {
+        printf("bulletasm.s: written for another layout\n");
+        return -1;
+    }
+    return 0;
+}
+static int use_asm;
+
+/* a bullet that faces its way: its turn, from its heading (kept here so bulletasm.s can read it) */
+static void face(Bullet *b)
+{
+    if (b->vm.autorotate)
+        b->vm.rot[2] = (s32)fx_ba(FX_HALF_PI - b->angle);
+}
+
 
 #define SCRIPT_RING_BALL    0x201
 #define SCRIPT_BALL         0x203
@@ -51,6 +124,7 @@ int bullets_init(void)
 {
     int i, j, h;
 
+    use_asm = !bullets_asm_check();
     if (anm_load("etama3", 0x200) || anm_load("etama4", 0x29A))
         return -1;
     for (i = 0; i < BULLET_TYPES; i++) {
@@ -172,6 +246,7 @@ static int spawn_single(Shooter *s, int i1, int i2, s32 aim)
         b->vm = templates[type][0];
         anm_set_sprite(&b->vm, b->main_sprite);
     }
+    face(b);
     if (b->ex_flags & EX_ACCELERATION) {
         /* the PC aims the acceleration with the angle before it is reduced */
         fx_sincosmul(&b->accx, &b->accy, s->ex_f[1] <= -FX(999) ? angle : s->ex_f[1], s->ex_f[0]);
@@ -434,13 +509,118 @@ static void lasers_update(void)
     }
 }
 
+/* the quick test the fast way makes: within the player's graze box (or hitbox, once grazed)? */
+static int near_player(Bullet *b)
+{
+    Player *p = &player;
+    s32 w = b->grazed ? b->gw >> 1 : (b->gw + FX(40)) >> 1, h = b->grazed ? b->gh >> 1 : (b->gh + FX(40)) >> 1;
+
+    return !(p->hit_x0 > b->x + w || p->hit_y0 > b->y + h || p->hit_x1 < b->x - w || p->hit_y1 < b->y - h);
+}
+
+/* a fired bullet the long way: its extra behaviours, or a bomb about. 1: gone */
+static int fired(Bullet *b)
+{
+    int r;
+
+    if (b->ex_flags) {
+        if (b->ex_flags & EX_SPEEDUP) {
+            if (b->timer <= 16)
+                fx_sincosmul(&b->vx, &b->vy, b->angle, FX(5) - FX(5) * b->timer / 16 + b->speed);
+            else
+                b->ex_flags ^= EX_SPEEDUP;
+        } else if (b->ex_flags & EX_ACCELERATION) {
+            if (b->timer >= b->ex_duration)
+                b->ex_flags &= ~EX_ACCELERATION;
+            else {
+                b->vx += b->accx;
+                b->vy += b->accy;
+                b->angle = fx_atan2(b->vy, b->vx);
+            }
+        } else if (b->ex_flags & EX_VELOCITY) {
+            if (b->timer >= b->ex_duration)
+                b->ex_flags &= ~EX_VELOCITY;
+            else {
+                b->angle = fx_reduce_add(b->angle, b->ex_angvel);
+                b->speed += b->ex_vel;
+                fx_sincosmul(&b->vx, &b->vy, b->angle, b->speed);
+            }
+        }
+        if (b->ex_flags & EX_ANGLE_ADD)
+            angle_step(b, EX_ANGLE_ADD);
+        else if (b->ex_flags & EX_ANGLE_SET)
+            angle_step(b, EX_ANGLE_SET);
+        else if (b->ex_flags & EX_ANGLE_PLAYER)
+            angle_step(b, EX_ANGLE_PLAYER);
+        else if (b->ex_flags & EX_BOUNCE) {
+            if (!in_bounds(b)) {
+                if (b->x < 0 || b->x >= REGION_W)
+                    b->angle = fx_reduce(-b->angle - FX_PI);
+                if (b->y < 0 || ((b->ex_flags & EX_BOUNCE_TBLR) && b->y >= REGION_H))
+                    b->angle = -b->angle;
+                b->speed = b->ex_speed;
+                fx_sincosmul(&b->vx, &b->vy, b->angle, b->speed);
+                if (++b->ex_count >= b->ex_count_max)
+                    b->ex_flags &= b->ex_flags & EX_BOUNCE_TBLR ? ~EX_BOUNCE_TBLR : ~EX_BOUNCE_TLR;
+            }
+        }
+    }
+    b->x += b->vx;
+    b->y += b->vy;
+    if (!in_bounds(b)) {
+        if (!(b->ex_flags & (EX_ANGLE | EX_BOUNCE)) && b->oob == 0) {
+            b->state = BULLET_INACTIVE;
+            return 1;
+        } else if (++b->oob >= 256) {
+            b->state = BULLET_INACTIVE;
+            return 1;
+        }
+    } else
+        b->oob = 0;
+    if (!player.bomb.active && !near_player(b))
+        ;                               /* no cancel regions, and clear of the graze box: nothing */
+    else if (!b->grazed) {
+        r = player_check_graze(b->x, b->y, b->gw, b->gh);
+        if (r == 1) {
+            b->grazed = 1;
+            goto grazed;
+        } else if (r == 2) {            /* a bomb's cancel region: a star for it */
+            start_despawn(b);
+            item_spawn(b->x, b->y, ITEM_STAR, ITEM_MAGNETED);
+        }
+    } else {
+    grazed:
+        r = player_check_collision(b->x, b->y, b->gw, b->gh);
+        if (r)
+            start_despawn(b);
+        if (r == 2)
+            item_spawn(b->x, b->y, ITEM_STAR, ITEM_MAGNETED);
+    }
+    anm_run(&b->vm);
+    face(b);
+    return 0;
+}
+
 void bullets_update(void)
 {
-    int i, r;
-    Bullet *b = bullets;
+    int slow = player.bomb.active;
+    Bullet *b, *end = bullets + MAX_ENEMY_BULLETS;
+    s32 x, y, hw, hh, hx0 = player.hit_x0, hy0 = player.hit_y0, hx1 = player.hit_x1, hy1 = player.hit_y1;
+    AnmSprite *spr;
+    static MoveCtx mc;
 
     bullet_count = 0;
-    for (i = 0; i < MAX_ENEMY_BULLETS; i++, b++) {
+    mc.hx0 = hx0;
+    mc.hy0 = hy0;
+    mc.hx1 = hx1;
+    mc.hy1 = hy1;
+    mc.done = 0;
+    for (b = bullets; b < end; b++) {
+        if (use_asm && !slow) {                     /* the common ones by hand, up to the next other */
+            b = bullets_move_s(b, end, &mc);
+            if (b >= end)
+                break;
+        }
         if (b->state == BULLET_INACTIVE)
             continue;
         bullet_count++;
@@ -467,80 +647,48 @@ void bullets_update(void)
             b->timer = 0;
             b->vm = templates[b->type][0];
             anm_set_sprite(&b->vm, b->main_sprite);
+            face(b);
             /* fall through */
         case BULLET_FIRED:
-            if (b->ex_flags) {
-                if (b->ex_flags & EX_SPEEDUP) {
-                    if (b->timer <= 16)
-                        fx_sincosmul(&b->vx, &b->vy, b->angle, FX(5) - FX(5) * b->timer / 16 + b->speed);
-                    else
-                        b->ex_flags ^= EX_SPEEDUP;
-                } else if (b->ex_flags & EX_ACCELERATION) {
-                    if (b->timer >= b->ex_duration)
-                        b->ex_flags &= ~EX_ACCELERATION;
-                    else {
-                        b->vx += b->accx;
-                        b->vy += b->accy;
-                        b->angle = fx_atan2(b->vy, b->vx);
-                    }
-                } else if (b->ex_flags & EX_VELOCITY) {
-                    if (b->timer >= b->ex_duration)
-                        b->ex_flags &= ~EX_VELOCITY;
-                    else {
-                        b->angle = fx_reduce_add(b->angle, b->ex_angvel);
-                        b->speed += b->ex_vel;
-                        fx_sincosmul(&b->vx, &b->vy, b->angle, b->speed);
-                    }
-                }
-                if (b->ex_flags & EX_ANGLE_ADD)
-                    angle_step(b, EX_ANGLE_ADD);
-                else if (b->ex_flags & EX_ANGLE_SET)
-                    angle_step(b, EX_ANGLE_SET);
-                else if (b->ex_flags & EX_ANGLE_PLAYER)
-                    angle_step(b, EX_ANGLE_PLAYER);
-                else if (b->ex_flags & EX_BOUNCE) {
-                    if (!in_bounds(b)) {
-                        if (b->x < 0 || b->x >= REGION_W)
-                            b->angle = fx_reduce(-b->angle - FX_PI);
-                        if (b->y < 0 || ((b->ex_flags & EX_BOUNCE_TBLR) && b->y >= REGION_H))
-                            b->angle = -b->angle;
-                        b->speed = b->ex_speed;
-                        fx_sincosmul(&b->vx, &b->vy, b->angle, b->speed);
-                        if (++b->ex_count >= b->ex_count_max)
-                            b->ex_flags &= b->ex_flags & EX_BOUNCE_TBLR ? ~EX_BOUNCE_TBLR : ~EX_BOUNCE_TLR;
-                    }
-                }
-            }
-            b->x += b->vx;
-            b->y += b->vy;
-            if (!in_bounds(b)) {
-                if (!(b->ex_flags & (EX_ANGLE | EX_BOUNCE)) && b->oob == 0) {
-                    b->state = BULLET_INACTIVE;
+            if (b->ex_flags & EX_MOVES || slow) {
+                if (fired(b))
                     continue;
-                } else if (++b->oob >= 256) {
+                break;
+            }
+            /* the common case, inline: moving, the play area, and the player's boxes as a quick test
+               before the calls that do the rest */
+            x = b->x + b->vx;
+            y = b->y + b->vy;
+            b->x = x;
+            b->y = y;
+            spr = b->vm.sprite;
+            hw = spr ? (s32)spr->pw << 15 : FX(8);
+            hh = spr ? (s32)spr->ph << 15 : FX(8);
+            if (x + hw < 0 || x - hw > REGION_W || y + hh < 0 || y - hh > REGION_H) {
+                if (b->oob == 0 || ++b->oob >= 256) {
                     b->state = BULLET_INACTIVE;
                     continue;
                 }
             } else
                 b->oob = 0;
             if (!b->grazed) {
-                r = player_check_graze(b->x, b->y, b->gw, b->gh);
-                if (r == 1) {
+                hw = (b->gw + FX(40)) >> 1;
+                hh = (b->gh + FX(40)) >> 1;
+                if (!(hx0 > x + hw || hy0 > y + hh || hx1 < x - hw || hy1 < y - hh) &&
+                    player_check_graze(x, y, b->gw, b->gh) == 1) {
                     b->grazed = 1;
-                    goto grazed;
-                } else if (r == 2) {            /* a bomb's cancel region: a star for it */
-                    start_despawn(b);
-                    item_spawn(b->x, b->y, ITEM_STAR, ITEM_MAGNETED);
+                    if (player_check_collision(x, y, b->gw, b->gh))
+                        start_despawn(b);
                 }
             } else {
-            grazed:
-                r = player_check_collision(b->x, b->y, b->gw, b->gh);
-                if (r)
+                hw = b->gw >> 1;
+                hh = b->gh >> 1;
+                if (!(hx0 > x + hw || hy0 > y + hh || hx1 < x - hw || hy1 < y - hh) &&
+                    player_check_collision(x, y, b->gw, b->gh))
                     start_despawn(b);
-                if (r == 2)
-                    item_spawn(b->x, b->y, ITEM_STAR, ITEM_MAGNETED);
             }
-            anm_run(&b->vm);
+            if (b->vm.ip)
+                anm_run(&b->vm);
             break;
         case BULLET_DESPAWNING:
             b->x += b->vx / 2;
@@ -553,18 +701,21 @@ void bullets_update(void)
         }
         b->timer++;
     }
+    bullet_count += mc.done;
     lasers_update();
 }
+
 
 static void draw_one(Bullet *b)
 {
     AnmVm *vm = &b->vm;
 
+
     vm->pos[0] = b->x + REGION_X;
     vm->pos[1] = b->y + REGION_Y;
     vm->color |= 0x00FFFFFF;
-    if (b->state >= BULLET_SPAWNING_FAST && b->state <= BULLET_SPAWNING_SLOW)
-        vm->flags |= VM_FAST_ALPHA;             /* the flares: one primitive each, not a dithered pair */
+    if (b->state >= BULLET_SPAWNING_FAST && b->state <= BULLET_SPAWNING_SLOW || b->state == BULLET_DESPAWNING)
+        vm->flags |= VM_FAST_ALPHA;             /* flares and fade-outs: one primitive each, not a dithered pair */
     if (vm->autorotate)
         vm->rot[2] = (s32)fx_ba(FX_HALF_PI - b->angle);
     anm_draw_cached(vm, &b->corners);
@@ -573,10 +724,144 @@ static void draw_one(Bullet *b)
 static Bullet *layers[4][MAX_ENEMY_BULLETS];
 static int layer_n[4];
 
+/* Spawn flares: a ring's bullets spawn together, so their flares lie on top of one another. N
+   identical flares at alpha a cover 1 - (1 - a)^N, as one flare at that alpha does: each stack is
+   drawn once (exact where they coincide; flares within 2 PSX pixels count as one place). Found by a
+   hash of the place: a full table, or a clash, draws a flare on its own. */
+#define FLARE_SLOTS     64
+static struct {
+    Bullet *b;
+    s32 key, sx;
+    s16 sprite, n;
+} flares[FLARE_SLOTS];
+static u8 flare_used[FLARE_SLOTS];
+static int nflare;
+
+static int add_flare(Bullet *b)
+{
+    s32 key = (b->x >> 18) << 10 ^ (b->y >> 18);    /* 4 PC pixels */
+    int h = (int)((key ^ key >> 6) & (FLARE_SLOTS - 1));
+
+    if (flare_used[h]) {
+        if (flares[h].key == key && flares[h].sprite == b->vm.sprite_id && flares[h].sx == b->vm.sx &&
+            (flares[h].b->vm.color >> 24) == (b->vm.color >> 24)) {
+            flares[h].n++;
+            return 1;
+        }
+        return 0;                                   /* a clash: drawn on its own */
+    }
+    flare_used[h] = 1;
+    flares[h].b = b;
+    flares[h].key = key;
+    flares[h].sx = b->vm.sx;
+    flares[h].sprite = b->vm.sprite_id;
+    flares[h].n = 1;
+    nflare++;
+    return 1;
+}
+
+static void draw_flares(void)
+{
+    int i, k;
+    u32 a, rest, color;
+    Bullet *b;
+
+    for (i = 0; nflare && i < FLARE_SLOTS; i++) {
+        if (!flare_used[i])
+            continue;
+        flare_used[i] = 0;
+        nflare--;
+        b = flares[i].b;
+        color = b->vm.color;
+        if (flares[i].n > 1) {
+            a = color >> 24;
+            rest = 255 - a;                         /* what shows through one flare, of 255 */
+            for (k = 1; k < flares[i].n && rest; k++)
+                rest = rest * (255 - a) / 255;
+            b->vm.color = (255 - rest) << 24 | (color & 0xFFFFFF);
+        }
+        draw_one(b);
+        b->vm.color = color;
+    }
+}
+
+/* The common bullet, fired, opaque and white, written straight into the list: a batch of nodes made
+   with prim_open, closed (prim_close) before anything else draws. */
+static u32 *bp, *bfirst, *blast;
+
+static void batch_open(int n)
+{
+    bfirst = bp = prim_open(n * 12 + 4);            /* a page node and a quad each, at most */
+    blast = 0;
+}
+
+static void batch_close(void)
+{
+    if (bp)
+        prim_close(bfirst, blast, bp);
+    bp = 0;
+}
+
+/* a node of n words at bp, its tag linked to the word after it (prim_close ends the last) */
+#define NODE(n)     (blast = bp, *bp = (u32)(n) << 24 | ((u32)(bp + (n) + 1) & 0x00FFFFFF), bp += (n) + 1, blast + 1)
+
+static int draw_plain(Bullet *b)
+{
+    AnmVm *vm = &b->vm;
+    AnmSprite *s = vm->sprite;
+    AnmCorners *c;
+    u32 *p, page;
+    s32 x, y, rot;
+
+    if (!s || vm->color < 0xFF000000 || (vm->flags & (VM_VISIBLE | VM_VISIBLE_OVR | VM_ADDITIVE |
+        VM_COLOR_ADD | VM_ANCHOR_LEFT | VM_ANCHOR_TOP)) != (VM_VISIBLE | VM_VISIBLE_OVR))
+        return 0;
+    vm->flags &= ~VM_FAST_ALPHA;
+    vm->color = 0xFFFFFFFF;
+    x = b->x + REGION_X;
+    y = b->y + REGION_Y;
+    vm->pos[0] = x;
+    vm->pos[1] = y;
+    rot = vm->autorotate ? (s32)fx_ba(FX_HALF_PI - b->angle) : vm->rot[2];
+    vm->rot[2] = rot;
+    page = s->tpage;
+    if (!rot && vm->sx == FX(1) && vm->sy == FX(1)) {
+        if (page != anm_page) {
+            p = NODE(1);
+            p[0] = 0xE1000000 | page | 1 << 10;     /* as anm.c's set_page */
+            anm_page = page;
+        }
+        p = NODE(4);
+        p[0] = 0x66808080;                          /* textured rectangle, semi-transparent, modulated */
+        p[1] = (u32)(RND(y - ((s32)s->ph << 15)) >> 1) << 16 | ((u32)(RND(x - ((s32)s->pw << 15)) >> 1) & 0xFFFF);
+        p[2] = s->tex_rect;
+        p[3] = s->size_rect;
+        return 1;
+    }
+    c = &b->corners;
+    if (c->rot != rot || c->spr != s || c->sx != vm->sx || c->sy != vm->sy)
+        anm_corners(vm, c);
+    x = RND(x) * 8 + 8;
+    y = RND(y) * 8 + 8;
+    p = NODE(9);
+    p[0] = 0x2E808080;                              /* textured quad, semi-transparent, modulated */
+    p[1] = (u32)((y + c->d[1]) >> 4) << 16 | ((u32)((x + c->d[0]) >> 4) & 0xFFFF);
+    p[2] = s->tex_rect;
+    p[3] = (u32)((y + c->d[3]) >> 4) << 16 | ((u32)((x + c->d[2]) >> 4) & 0xFFFF);
+    p[4] = s->tex_q1;                               /* carries the texture page: normal blend */
+    p[5] = (u32)((y + c->d[5]) >> 4) << 16 | ((u32)((x + c->d[4]) >> 4) & 0xFFFF);
+    p[6] = s->tex_q2;
+    p[7] = (u32)((y + c->d[7]) >> 4) << 16 | ((u32)((x + c->d[6]) >> 4) & 0xFFFF);
+    p[8] = s->tex_q3;
+    anm_page = page;
+    return 1;
+}
+
 /* BulletManager_OnDraw: big bullets, then round small ones, then the other small ones, then pellets */
 void bullets_draw(void)
 {
-    int i, pass;
+    int i, npk, pass;
+    static PackCtx pc;
     Bullet *b;
     Laser *l = lasers;
     s32 cx, cy, mid, k;
@@ -613,7 +898,31 @@ void bullets_draw(void)
             layers[pass][layer_n[pass]++] = b;
     }
     for (pass = 0; pass < 4; pass++) {
-        for (i = 0; i < layer_n[pass]; i++)
-            draw_one(layers[pass][i]);
+        nflare = 0;
+        batch_open(layer_n[pass]);
+        for (i = 0; i < layer_n[pass]; i++) {
+            if (use_asm && bp) {                    /* the plain ones by hand, up to the next other */
+                pc.p = bp;
+                pc.last = blast;
+                pc.page = anm_page;
+                npk = bullets_pack_s(&layers[pass][i], layer_n[pass] - i, &pc);
+                bp = pc.p;
+                blast = pc.last;
+                anm_page = pc.page;
+                i += npk;
+                if (i >= layer_n[pass])
+                    break;
+            }
+            b = layers[pass][i];
+            if (b->state == BULLET_FIRED && bp && draw_plain(b))
+                continue;
+            batch_close();
+            if (b->state >= BULLET_SPAWNING_FAST && b->state <= BULLET_SPAWNING_SLOW && add_flare(b))
+                continue;
+            draw_one(b);
+            batch_open(layer_n[pass] - i);
+        }
+        batch_close();
+        draw_flares();
     }
 }

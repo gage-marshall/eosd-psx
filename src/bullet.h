@@ -30,6 +30,7 @@
 #define EX_BOUNCE_TLR           0x800
 #define EX_ANGLE    (EX_ANGLE_ADD | EX_ANGLE_PLAYER | EX_ANGLE_SET)
 #define EX_BOUNCE   (EX_BOUNCE_TBLR | EX_BOUNCE_TLR)
+#define EX_MOVES    (EX_SPEEDUP | EX_ACCELERATION | EX_VELOCITY | EX_ANGLE | EX_BOUNCE)  /* after spawning */
 
 #define BULLET_INACTIVE         0
 #define BULLET_FIRED            1

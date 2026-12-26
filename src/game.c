@@ -32,6 +32,8 @@ static u16 code[10] = {PAD_UP, PAD_UP, PAD_DOWN, PAD_DOWN, PAD_LEFT, PAD_RIGHT, 
 extern unsigned long chime_adpcm[];
 extern unsigned long chime_bytes;
 
+int game_restart = -1;
+
 int game_init(int shot)
 {
     anm_unload_all();
@@ -86,8 +88,6 @@ static void pause_update(void)
 #define PROF(n) (prof_t[n] = T1_CNT)
 static u32 prof_t[12], prof_worst[12], prof_worst_total, prof_frame_no, prof_counts[4], gpu_worst, gpu_worst_frame, gpu_counts[3];
 
-static u32 fast_worst[2];
-
 static void prof_frame(void)
 {
     u32 total = 0, d[12];
@@ -114,8 +114,6 @@ static void prof_frame(void)
         prof_counts[1] = effect_count;
         prof_counts[2] = item_count;
         prof_counts[3] = anm_tint_uploads;
-        fast_worst[0] = anm_fast;
-        fast_worst[1] = anm_slow;
         for (i = 1; i < 12; i++)
             prof_worst[i] = d[i];
     }
@@ -141,7 +139,7 @@ void game_update(void)
     if (player_power > 128)
         player_power = 128;
     if (input_pad_pressed & PAD_SELECT) {
-        game_init((player.shot + 1) & 3);
+        game_restart = (player.shot + 1) & 3;   /* main loads it, off the scratchpad stack */
         return;
     }
     /* the PC's order: player, enemies (and their scripts), bullets */
@@ -221,7 +219,6 @@ void game_debug(void)
     printf("worst frame %d lines: update player %d enemies %d effects %d items %d bullets %d\n",
            (int)prof_worst_total, (int)prof_worst[1], (int)prof_worst[2], (int)prof_worst[3], (int)prof_worst[4],
            (int)prof_worst[5]);
-    printf("  sprites drawn the short way %d, the long way %d\n", (int)fast_worst[0], (int)fast_worst[1]);
     printf("  %d tint uploads in it\n", (int)prof_counts[3]);
     printf("  at frame %d with %d bullets, %d effects, %d items; worst GPU %d lines at frame %d (%d, %d, %d)\n",
            (int)prof_frame_no, (int)prof_counts[0], (int)prof_counts[1], (int)prof_counts[2], (int)gpu_worst,
