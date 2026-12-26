@@ -3,6 +3,8 @@
 **Touhou 6, *the Embodiment of Scarlet Devil* (2002), running on an original PlayStation: every stage,
 every spell card, from a disc you burn yourself.**
 
+![EoSD on the PSX](assets/demo.PNG)
+
 This is a port of ZUN's bullet-hell shooter to Sony's first console, written in C for its 33 MHz MIPS CPU and
 2 MB of RAM. The game logic is ported from the PC game's reconstructed source, so patterns, scoring, rank and
 spell cards behave as they do on PC; the graphics, sound and music are rebuilt for the PlayStation's hardware.
