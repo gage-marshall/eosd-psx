@@ -352,9 +352,16 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
 - **Where it stands** (Normal, invincible, scripted, TV frames lost to slowdown): Stage 4 0-9000: 30.
   Stage 5 0-9000: 108 (370 before this pass), the worst stretch 42 at 7750, where 280 bullets spawn in a
   frame. Stage 6 0-7160: 20. Extra 0-9000: 12; 16000-16500 (Flandre): about 300, the effect pool full of
-  her dim sparks (see above). Left: the effects' loop by hand (an estimated 40 lines of the 100 over
-  there), or a smaller cap on the dim sparks alone (a visible thinning: the port's pool is already half
-  the PC's 512); the spawning bullets' draw; the background's projection.
+  her dim sparks (see above). Left: the effects' loop by hand, the spawning bullets' draw, the
+  background's projection.
+- **Flandre's dim sparks, capped at 150** (`DIM_SPARK_CAP`, effect.c). Agreed as a downport trade-off.
+  A dropped effect (the cap, or a full pool) still draws the random numbers a kept one would (its script's
+  random sprite at once, its movement's in the next update), so the patterns don't shift: before that,
+  the capped run's spell cards ended on other frames. Extra, invincible, 0-16240, same timeline both ways:
+  333 TV frames lost to 202; 15750-15999 120 to 58, 16000-16249 96 to 41; effects in the worst frame 59/46
+  lines (update/draw) to 45/37. Frame 16240: 3,582 pixels differ (4.7%), all in the haze above and about
+  her, 35/255 on average; bullets, enemies and HUD identical. About 100 frames of slowdown remain there,
+  mostly her bullets.
 - **Memory.** The SDK's GPU list was 256 KB (two pipelined halves); the busiest frame measured used 7,300
   words. `build.sh` sets 80 KB halves (`SDK_CFLAGS=-DPK_WORDS=40960`): 96 KB back, the program now ending
   near 0x801D8000. `main.c` prints the list's high water after a test run.

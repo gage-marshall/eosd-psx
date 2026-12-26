@@ -17,6 +17,14 @@ static Effect effects[MAX_EFFECTS];
 static int next_effect;
 int effect_count;
 
+/* Flandre's dim sparks fill the pool on Extra; past DIM_SPARK_CAP live ones, new ones are skipped
+   (as dropped ones: see drop()). */
+#ifndef DIM_SPARK_CAP
+#define DIM_SPARK_CAP   150
+#endif
+static int dim_live;
+
+
 #define CB_NONE         0
 #define CB_SPRAY        1
 #define CB_SPRAY_LARGE  2
@@ -36,6 +44,23 @@ static u8 moves[20] = {
     CB_SPRAY, CB_SPRAY, CB_NONE, CB_ORBIT, CB_ORBIT, CB_ORBIT, CB_NONE, CB_ATTRACT, CB_ATTRACT_SLOW, CB_MOVE
 };
 
+/* A dropped effect (the cap, or a full pool) still draws the random numbers a kept one would: the
+   PC (512 slots) keeps them, and so the patterns after it don't shift. Its script's first instructions
+   (a random sprite) run now, on a stand-in, as anm_set_script would; its movement's (a burst or an
+   aim) wait for the end of the next effects_update, where the kept one's first update would draw
+   them. Nothing in that loop is gameplay, so the order within it doesn't matter. */
+#define MAX_DROPPED     64
+static s8 dropped[MAX_DROPPED];
+static int ndropped;
+static Effect ghost;
+
+static void drop(int id)
+{
+    anm_set_script(&ghost.vm, scripts[id]);
+    if (moves[id] != CB_NONE && moves[id] != CB_MOVE && moves[id] != CB_ORBIT && ndropped < MAX_DROPPED)
+        dropped[ndropped++] = (s8)id;
+}
+
 void effects_init(void)
 {
     int i;
@@ -43,6 +68,8 @@ void effects_init(void)
     for (i = 0; i < MAX_EFFECTS; i++)
         effects[i].s.used = 0;
     next_effect = 0;
+    dim_live = 0;
+    ndropped = 0;
     effect_count = 0;
 }
 
@@ -53,6 +80,14 @@ Effect *effect_spawn(int id, s32 x, s32 y, int count, u32 tint)
 
     if (id < 0 || id >= 20 || count <= 0)
         return 0;
+    if (id == PARTICLE_DIM_SPARK) {
+        if (dim_live >= DIM_SPARK_CAP) {
+            while (count-- > 0)
+                drop(id);
+            return 0;
+        }
+        dim_live++;
+    }
     for (i = 0; i < MAX_EFFECTS; i++) {
         if (++next_effect >= MAX_EFFECTS)
             next_effect = 0;
@@ -72,7 +107,9 @@ Effect *effect_spawn(int id, s32 x, s32 y, int count, u32 tint)
         }
         e = next_effect ? e + 1 : &effects[0];
     }
-    return 0;                           /* full: the last ones are dropped */
+    while (count-- > 0)                 /* full: the last ones are dropped */
+        drop(id);
+    return 0;
 }
 
 /* Effect_BossOrbit: the light sits on a circle about the boss, perpendicular to the axis dir, and turns
@@ -176,7 +213,7 @@ void effects_update(void)
 {
     Effect *e = effects;
     EffectState *s;
-    int i;
+    int i, dim = 0;
 
     effect_count = 0;
     for (i = 0; i < MAX_EFFECTS; i++, e++) {
@@ -215,8 +252,22 @@ void effects_update(void)
         }
         if (!anm_run_quick(&e->vm) && !anm_run(&e->vm))
             s->used = 0;
+        else
+            dim += s->id == PARTICLE_DIM_SPARK;
         s->timer++;
     }
+    dim_live = dim;
+    for (i = 0; i < ndropped; i++) {    /* the dropped ones' first update, on the stand-in */
+        ghost.s.id = dropped[i];
+        ghost.s.timer = 0;
+        switch (moves[ghost.s.id]) {
+        case CB_SPRAY:          burst(&ghost.s, 1, 12, 19); break;
+        case CB_SPRAY_LARGE:    burst(&ghost.s, 4, 33, 20); break;
+        case CB_ATTRACT:        attract(&ghost.s, 60); break;
+        case CB_ATTRACT_SLOW:   attract(&ghost.s, 240); break;
+        }
+    }
+    ndropped = 0;
 }
 
 /* the additive ones (sparks, glows: most of them) straight into one list run, anything else the long way,
