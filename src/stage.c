@@ -42,7 +42,7 @@ static Quad *quads;
 static Inst *insts;
 static Op *ops;
 static int nobj, ninst, nops, loaded;
-u32 stage_tv, stage_tr, stage_te, stage_n;
+u32 stage_tv, stage_tr, stage_te, stage_n, stage_cz, stage_cv, stage_cp, stage_cb, stage_tb, stage_fb, stage_tf;  /* copies past the depth test, the cull; pieces projected */
 #define ACC(v, k)   do { u32 d_ = (T1 - (u32)(k)) & 0xFFFF; if (d_ < 2000) v += d_; } while (0)  /* T1 may reset */
 #define T1  (*(volatile u32 *)0x1F801110)
 static AnmVm vms[MAX_SCRIPTS];
@@ -480,16 +480,29 @@ static u32 fog_built_color = 1;
 
 static void build_fog(s32 near, s32 far, u32 rgb)  /* rgb: 0xRRGGBB */
 {
-    s32 i, f, d = far - near, r = rgb >> 16 & 0xFF, g = rgb >> 8 & 0xFF, b = rgb & 0xFF;
+    s32 i, f, n, q, rem, qs, rs, d = far - near, r = rgb >> 16 & 0xFF, g = rgb >> 8 & 0xFF, b = rgb & 0xFF;
+    static u32 add_of[129];         /* the second pass's colour for each share f: three products, not 6144 */
 
-    for (i = 0; i < FOG_N; i++) {
-        f = i * 32 + 16 - near;
-        f = f <= 0 ? 128 : f >= d ? 0 : 128 - f * 128 / d;
-        fogtab[i] = (u32)f * 0x010101;
-        f = 128 - f;
-        fogadd[i] = (u32)(r * f >> 7) | (u32)(g * f >> 7) << 8 | (u32)(b * f >> 7) << 16;
-        fogadd_half[i] = fogadd[i] >> 1 & 0x7F7F7F;
+    for (f = 0; f <= 128; f++)
+        add_of[f] = (u32)(r * (128 - f) >> 7) | (u32)(g * (128 - f) >> 7) << 8 | (u32)(b * (128 - f) >> 7) << 16;
+    /* f = 128 - n 128 / d for depth n = 32 i + 16 - near in (0, d): the quotient kept running, exactly,
+       instead of a division per entry (a 2048-entry rebuild was 52 lines; Extra's fog changes often) */
+    i = 0, n = 16 - near;
+    for (; i < FOG_N && n <= 0; i++, n += 32)
+        fogtab[i] = 128 * 0x010101, fogadd[i] = add_of[128], fogadd_half[i] = add_of[128] >> 1 & 0x7F7F7F;
+    if (d > 0 && i < FOG_N && n < d) {
+        q = n * 128 / d, rem = n * 128 % d;
+        qs = 4096 / d, rs = 4096 % d;
+        for (; i < FOG_N && n < d; i++, n += 32) {
+            f = 128 - q;
+            fogtab[i] = (u32)f * 0x010101, fogadd[i] = add_of[f], fogadd_half[i] = add_of[f] >> 1 & 0x7F7F7F;
+            q += qs, rem += rs;
+            if (rem >= d)
+                q++, rem -= d;
+        }
     }
+    for (; i < FOG_N; i++)
+        fogtab[i] = 0, fogadd[i] = add_of[0], fogadd_half[i] = add_of[0] >> 1 & 0x7F7F7F;
     fog_built_near = near, fog_built_far = far, fog_built_color = rgb;
 }
 
@@ -626,8 +639,12 @@ void stage_draw(void)
     for (k = 0; k < MAX_SCRIPTS; k++)
         if (used[k] && (st = stamp(&vms[k])) != vm_stamp[k])
             vm_stamp[k] = st, cache_ok = 0;
-    if (!cache_ok)
+    if (!cache_ok) {
+        k = (int)T1;
         build_cache();
+        stage_cb++;
+        ACC(stage_tb, k);
+    }
     camera();
     /* T = -R (eye + position) */
     e[0] = FX(192) + pos[0];
@@ -640,7 +657,12 @@ void stage_draw(void)
     FIELD_LEFT = region_x >> 17, FIELD_TOP = region_y >> 17;
     FIELD_RIGHT = FIELD_LEFT + 192, FIELD_BOTTOM = FIELD_TOP + 224;
     if (sky.near >> 16 != fog_built_near || sky.far >> 16 != fog_built_far || (sky.color & 0xFFFFFF) != fog_built_color)
+    {
+        k = (int)T1;
         build_fog(sky.near >> 16, sky.far >> 16, sky.color & 0xFFFFFF);
+        stage_fb++;
+        { u32 d_ = (T1 - (u32)k) & 0xFFFF; if (d_ < 20000) stage_tf += d_; }
+    }
     fog_pass = (sky.color & 0xFF) >= 0x28 || (sky.color >> 8 & 0xFF) >= 0x28 || (sky.color >> 16 & 0xFF) >= 0x28;
     if (window) {
         p = prim(1);
@@ -661,7 +683,9 @@ void stage_draw(void)
             gte_set_rt(rot_packed,
                        t[0] + ((rot[0] * in->pos[0] + rot[1] * in->pos[1] + rot[2] * in->pos[2]) >> 12),
                        t[1] + ((rot[3] * in->pos[0] + rot[4] * in->pos[1] + rot[5] * in->pos[2]) >> 12), tz);
+            stage_cz++;
             if (visible(o)) {
+                stage_cv++, stage_cp += cpieces[in->obj];
                 ACC(stage_tv, k);
                 k = (int)T1;
                 draw_object(o, in);

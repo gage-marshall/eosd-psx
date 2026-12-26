@@ -496,8 +496,13 @@ void game_debug(void)
            (int)prof_worst_total, (int)prof_worst[1], (int)prof_worst[2], (int)prof_worst[3], (int)prof_worst[4],
            (int)prof_worst[5]);
     {
-        extern u32 stage_tv, stage_tr, stage_te, stage_n;
+        extern u32 stage_tv, stage_tr, stage_te, stage_n, stage_cz, stage_cv, stage_cp, stage_cb, stage_tb, stage_fb, stage_tf;
         if (stage_n)
+            printf("  background per frame: %d copies in depth, %d visible, %d pieces projected\n",
+                   (int)(stage_cz / stage_n), (int)(stage_cv / stage_n), (int)(stage_cp / stage_n));
+            printf("  background: %d cache rebuilds in %d frames, %d lines each\n", (int)stage_cb, (int)stage_n,
+                   stage_cb ? (int)(stage_tb / stage_cb) : 0);
+            printf("  background: %d fog builds, %d lines each\n", (int)stage_fb, stage_fb ? (int)(stage_tf / stage_fb) : 0);
             printf("  background per frame: cull %d, project %d of %d (with emit) lines\n", (int)(stage_tv / stage_n),
                    (int)(stage_tr / stage_n), (int)(stage_te / stage_n));
     }

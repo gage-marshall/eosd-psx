@@ -830,6 +830,8 @@ static void pass(int quad, int *xy, AnmSprite *s, u16 clut, u32 vcol, u32 abr, i
 }
 
 /* dither_mask's commands, then the mask check on, as one node */
+static u32 rest_window = 0xE2000000;   /* the texture window dither_node puts back: anm_draw_tiled's, or none */
+
 static void dither_node(int x0, int y0, int x1, int y1, int n)
 {
     u32 *p = pr(9);
@@ -841,7 +843,7 @@ static void dither_node(int x0, int y0, int x1, int y1, int n)
     p[4] = XY(x0, y0);
     p[5] = (u32)DITHER_CLUT(n) << 16 | (y0 & 255) << 8 | (x0 & 255);
     p[6] = (u32)(y1 - y0) << 16 | (u32)(x1 - x0);
-    p[7] = 0xE2000000;
+    p[7] = rest_window;
     p[8] = 0xE6000002;                              /* check it */
     cur_page = DITHER_PAGE | 1 << 5;
 }
@@ -1156,6 +1158,31 @@ void anm_draw_tiled(AnmVm *vm)
     y0 = vm->pos[1] - fxmul(vm->uvy, th);
     x1 = vm->pos[0] + fxmul(FX(s->pw), vm->sx);
     y1 = vm->pos[1] + fxmul(FX(s->ph), vm->sy);
+    if ((vm->flags & (VM_ANCHOR_LEFT | VM_ANCHOR_TOP)) == (VM_ANCHOR_LEFT | VM_ANCHOR_TOP) && !vm->rot[2] &&
+        vm->sx == FX(1) && vm->sy == FX(1) && anm_sprite_wraps(s) && s->w >= 8 && s->h >= 8 &&
+        !(s->w & (s->w - 1)) && !(s->h & (s->h - 1)) && vm->color) {
+        /* One rectangle, the texture repeating in a window the tile's size (its sheet is aligned to it):
+           the tiles' texels exactly, as tile k starts at the first's left plus k tiles. 58 tiles through
+           the general path were 60 lines a frame at Flandre's last card. */
+        int xy[8], l0 = (int)(RND(x0) >> 1), t0 = (int)(RND(y0) >> 1);
+        u32 *p, win = 0xE2000000 | ((~(u32)(s->w - 1) & 0xFF) >> 3) | ((~(u32)(s->h - 1) & 0xFF) >> 3) << 5 |
+                      (u32)(s->u >> 3) << 10 | (u32)(s->v >> 3) << 15;
+
+        xy[0] = (int)(RND(vm->pos[0]) >> 1), xy[1] = (int)(RND(vm->pos[1]) >> 1);
+        ts.u = (u8)(s->u + ((xy[0] - l0) & (s->w - 1)));
+        ts.v = (u8)(s->v + ((xy[1] - t0) & (s->h - 1)));
+        ts.w = 255, ts.h = 255;             /* the caller's clip trims it to the field, as the tiles */
+        t = *vm;
+        t.sprite = &ts;
+        p = pr(1);
+        p[0] = win;
+        rest_window = win;
+        emit(&t, 0, xy);
+        rest_window = 0xE2000000;
+        p = pr(1);
+        p[0] = 0xE2000000;
+        return;
+    }
     t = *vm;
     t.sprite = &ts;
     for (y = y0; y < y1; y += th)
