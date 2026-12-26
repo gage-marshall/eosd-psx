@@ -10,6 +10,7 @@
 #include "input.h"
 #include "music.h"
 #include "gm.h"
+#include "config.h"
 
 #define VMS             96      /* the title's 80, then select01-05 and slpl's 16 */
 #define TITLE_VMS       80      /* MENU_VMS_TITLE_COUNT: title01-04's 27 + 4 + 3 + 46 scripts */
@@ -24,7 +25,12 @@
 #define COLOR_INACTIVE  0x80300000      /* COLOR_START_MENU_ITEM_INACTIVE */
 
 enum { STATE_INIT, STATE_TITLE, STATE_MAIN, STATE_LEAVING, STATE_DIFF_INIT, STATE_DIFF, STATE_CHAR,
-       STATE_CHAR_EXIT, STATE_SHOT };
+       STATE_CHAR_EXIT, STATE_SHOT, STATE_OPTIONS };
+enum { OPT_LIVES, OPT_BOMBS, OPT_COLOR, OPT_MUSIC, OPT_SOUND, OPT_WINDOW, OPT_DEFAULT, OPT_KEYS, OPT_EXIT,
+       OPTS };                     /* OptionsChoices */
+#define VMS_SCREEN_MODE 72          /* MENU_VMS_SCREEN_MODE: Mode, Default, Key Config; window and music choices */
+#define ITEM_DEFAULT    0x80202050  /* COLOR_MENU_ITEM_DEFAULT */
+#define ITEM_HIGHLIGHT  0x800000FF  /* COLOR_MENU_ITEM_HIGHLIGHT */
 enum { ITEM_START, ITEM_EXTRA, ITEM_PRACTICE, ITEM_REPLAY, ITEM_RESULTS, ITEM_MUSIC, ITEM_OPTION, ITEM_QUIT,
        ITEMS };
 
@@ -200,6 +206,14 @@ static void update_main_menu(void)      /* MainMenu::OnUpdateMainMenu */
         for (i = 0; i < VMS; i++)
             m.vms[i].interrupt = 4;
         m.state = m.cursor == ITEM_START ? STATE_DIFF_INIT : STATE_LEAVING;
+        if (m.cursor == ITEM_OPTION) {
+            m.state = STATE_OPTIONS;
+            m.timer = 0;
+            for (i = 0; i < VMS; i++)
+                m.vms[i].interrupt = 3;
+            m.cursor = OPT_LIVES;
+            return;
+        }
         m.timer = 0;
         fade_out(60, 0x40, 0xFF);
     }
@@ -215,6 +229,120 @@ void title_return(void)
     m.state = STATE_INIT;
     m.timer = 0;
     input_mode = INPUT_MENU;
+}
+
+/* MainMenu::ColorMenuItem: a choice in its row (item), lit when it is the one set */
+static void color_item(AnmVm *vm, int item, int sub, int chosen)
+{
+    if (sub != chosen) {
+        vm->color = ITEM_DEFAULT;
+        vm->sx = vm->sy = FX(1);
+        set_offset(vm, 0);
+    } else {
+        vm->color = ITEM_HIGHLIGHT;
+        set_offset(vm, -2);
+    }
+    if (item != m.cursor)
+        vm->color = (vm->color & 0xFFFFFF) | 0x80000000;
+    else {
+        vm->color |= 0xFF000000;
+        vm->offset[0] -= FX(4);
+        vm->offset[1] -= FX(4);
+    }
+}
+
+static int dead_option(int k)           /* nothing on a PSX for these to set */
+{
+    return k == OPT_COLOR || k == OPT_WINDOW || k == OPT_KEYS;
+}
+
+static void update_options(void)        /* MainMenu::OnUpdateOptionsMenu */
+{
+    AnmVm *vm;
+    int i, d = move_cursor(OPTS);
+    int left, right;
+
+    while (dead_option(m.cursor))       /* stepped over, as Extra Start is */
+        m.cursor = (m.cursor + (d < 0 ? OPTS - 1 : 1)) % OPTS;
+    vm = &m.vms[8];
+    for (i = 0; i < OPTS; i++) {
+        if (i >= 5 && i <= 7)
+            color_item(&m.vms[i + VMS_SCREEN_MODE - 5], i, i, m.cursor);
+        else
+            color_item(vm++, i, i, m.cursor);
+    }
+    for (i = 0; i < 5; i++)
+        color_item(vm++, OPT_LIVES, i, cfg_lives);
+    for (i = 0; i < 4; i++)
+        color_item(vm++, OPT_BOMBS, i, cfg_bombs);
+    for (i = 0; i < 2; i++)
+        color_item(vm++, OPT_COLOR, i, 1);              /* 16-bit, as the PSX draws */
+    for (i = 0; i < 2; i++)
+        color_item(vm++, OPT_SOUND, i, cfg_sound);
+    vm = &m.vms[VMS_SCREEN_MODE + 5];
+    for (i = 0; i < 3; i++)
+        color_item(vm++, OPT_MUSIC, i, cfg_music);
+    vm = &m.vms[VMS_SCREEN_MODE + 3];
+    for (i = 0; i < 2; i++)
+        color_item(vm++, OPT_WINDOW, i, 0);             /* full screen */
+    for (i = 0; i < OPTS; i++)          /* the rows with nothing to set, dimmed whatever the cursor */
+        if (dead_option(i)) {
+            if (i >= 5 && i <= 7)
+                m.vms[i + VMS_SCREEN_MODE - 5].color = (ITEM_DEFAULT & 0xFFFFFF) | 0x40000000;
+            else
+                m.vms[8 + i].color = (ITEM_DEFAULT & 0xFFFFFF) | 0x40000000;
+        }
+    if (m.timer < 32)
+        return;
+    left = (input_pressed & BTN_LEFT) != 0;
+    right = (input_pressed & BTN_RIGHT) != 0;
+    if (left || right) {
+        switch (m.cursor) {
+        case OPT_LIVES:
+            sound_play(SOUND_MOVE_CURSOR);
+            cfg_lives = (cfg_lives + (left ? 4 : 1)) % 5;
+            break;
+        case OPT_BOMBS:
+            sound_play(SOUND_MOVE_CURSOR);
+            cfg_bombs = (cfg_bombs + (left ? 3 : 1)) % 4;
+            break;
+        case OPT_MUSIC:                 /* Off and WAV: there is no MIDI to choose */
+            sound_play(SOUND_MOVE_CURSOR);
+            cfg_music ^= 1;
+            music_stop();
+            music_play(1);
+            break;
+        case OPT_SOUND:
+            cfg_sound ^= 1;
+            sound_play(SOUND_MOVE_CURSOR);
+            break;
+        }
+    }
+    if (input_pressed & BTN_RETURNMENU) {
+        m.cursor = OPT_EXIT;
+        sound_play(SOUND_MENU_CANCEL);
+    }
+    if (input_pressed & BTN_SELECTMENU) {
+        switch (m.cursor) {
+        case OPT_DEFAULT:
+            cfg_lives = DEFAULT_LIVES;
+            cfg_bombs = DEFAULT_BOMBS;
+            cfg_music = MUSIC_WAV;
+            cfg_sound = 1;
+            last_difficulty = NORMAL;
+            if (music_track != 1)
+                music_play(1);
+            break;
+        case OPT_EXIT:
+            m.state = STATE_MAIN;
+            m.timer = 0;
+            for (i = 0; i < VMS; i++)
+                m.vms[i].interrupt = 2;
+            m.cursor = ITEM_OPTION;
+            sound_play(SOUND_MENU_CANCEL);
+            break;
+        }
+    }
 }
 
 static void to_difficulty(void)
@@ -380,6 +508,9 @@ int title_update(void)
         break;
     case STATE_DIFF:
         update_difficulty();
+        break;
+    case STATE_OPTIONS:
+        update_options();
         break;
     case STATE_CHAR:
         update_character();

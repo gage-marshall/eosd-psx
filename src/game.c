@@ -30,6 +30,7 @@
 #include "stage.h"
 #include "music.h"
 #include "stagemenu.h"
+#include "config.h"
 
 #define FIELD_X 16
 #define FIELD_Y 8
@@ -168,8 +169,8 @@ int game_init(int shot)
     shot_type = shot;
     stage = 1;
     continues_used = 0;
-    player_lives = 2;
-    player_bombs = 3;
+    player_lives = cfg_lives;
+    player_bombs = cfg_bombs;
     player_power = 0;
     return game_load_stage();
 }

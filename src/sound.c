@@ -4,6 +4,7 @@
 #include "spu.h"
 #include "host.h"
 #include "sound.h"
+#include "config.h"
 
 #define QUEUE       3                   /* SFX_QUEUE_LENGTH */
 #define VOICES      23                  /* 0-22 for the sounds; 23 for the chime */
@@ -104,7 +105,7 @@ void sound_play(int id)
 {
     int i;
 
-    if (id < 0 || id >= 32)
+    if (id < 0 || id >= 32 || !cfg_sound)
         return;
     for (i = 0; i < queued; i++)
         if (queue[i] == id)

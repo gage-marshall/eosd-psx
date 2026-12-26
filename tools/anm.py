@@ -101,7 +101,10 @@ def load(path, with_texture=True):
         sid, x, y, sw, sh = struct.unpack_from('<Iffff', d, so)
         if any(v != int(v) for v in (x, y, sw, sh)):
             raise ValueError(f'{path}: sprite {sid} has fractional coordinates')
-        sprites.append(Sprite(sid, int(x), int(y), int(sw), int(sh)))
+        x, y = int(x), int(y)
+        if w and h and (x >= w or y >= h) and (x % w) + sw <= w and (y % h) + sh <= h:
+            x, y = x % w, y % h     # past the texture's edge: Direct3D wraps (title04's Window, WAV, MIDI)
+        sprites.append(Sprite(sid, x, y, int(sw), int(sh)))
     scripts = [struct.unpack_from('<II', d, 0x40 + 4 * ns + 8 * j) for j in range(nsc)]
     tex = _cstr(d, tpo)
     alpha = _cstr(d, apo) if apo else ''

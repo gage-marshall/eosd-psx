@@ -12,6 +12,7 @@
 #include "host.h"
 #include "cd.h"
 #include "music.h"
+#include "config.h"
 
 #define SPU_CDVOL_L (*(volatile u16 *)0x1F801DB0)
 #define SPU_CDVOL_R (*(volatile u16 *)0x1F801DB2)
@@ -94,9 +95,11 @@ void music_play(int n)
     u8 filt[2];
     Track *t;
 
+    if (music_track)
+        music_stop();
     music_track = 0;
     fade_left = 0;
-    if (!ready || n < 1 || n > ntracks)
+    if (!ready || n < 1 || n > ntracks || cfg_music == MUSIC_OFF)
         return;
     t = &tracks[n - 1];
     if (t->file < 1 || t->file > 3)
