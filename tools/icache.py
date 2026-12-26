@@ -18,6 +18,7 @@ PAIRS = [
     ('effects_draw', 'anm_quads_add'),
     ('lasers_draw', 'anm_quads_add'),
     ('update_bullets', 'anm_run_quick'),
+    ('bullets_update', 'anm_run_quick'),
     ('bullets_update', 'bullets_update_s'),
     ('items_update', 'fx_dir8'),
     ('enemies_update', 'run_ecl'),

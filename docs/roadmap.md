@@ -329,6 +329,10 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
   stacked flares now go into the open bullet batch; stacking is tried before the batch is closed (a
   closed batch sent the next plain bullet the long way too). Stage 5 Normal, frames 0-2900: 112 TV frames
   lost to 69, the frame at 2900 pixel-identical.
+- **Spawning bullets on the quick path.** Their spawn animation shrinks them by a scale interpolation, which
+  sent every one through `anm_run`'s full frame. `anm_run_quick` now does that interpolation as `anm_run`
+  does (`anmquick.h`, a static copy beside each caller: effects, player shots, bullets). Stage 5 Normal,
+  frames 0-2900: 71 TV frames lost to 49; the frames at Stage 5's 2900 and Stage 6's 7160 pixel-identical.
 - **Memory.** The SDK's GPU list was 256 KB (two pipelined halves); the busiest frame measured used 7,300
   words. `build.sh` sets 80 KB halves (`SDK_CFLAGS=-DPK_WORDS=40960`): 96 KB back, the program now ending
   near 0x801D8000. `main.c` prints the list's high water after a test run.

@@ -593,6 +593,8 @@ static int near_player(Bullet *b)
     return !(p->hit_x0 > b->x + w || p->hit_y0 > b->y + h || p->hit_x1 < b->x - w || p->hit_y1 < b->y - h);
 }
 
+#include "anmquick.h"     /* its own copy, beside the bullet update */
+
 /* a fired bullet the long way: its extra behaviours, or a bomb about. 1: gone */
 static int fired(Bullet *b)
 {
@@ -709,13 +711,13 @@ void bullets_update(void)
         case BULLET_SPAWNING_FAST:
             b->x += b->vx / 2;
             b->y += b->vy / 2;
-            if (anm_run(&b->vm))
+            if (anm_run_quick(&b->vm) || anm_run(&b->vm))
                 break;
             goto spawned;
         case BULLET_SPAWNING_NORMAL:
             b->x += b->vx * 2 / 5;
             b->y += b->vy * 2 / 5;
-            if (anm_run(&b->vm))
+            if (anm_run_quick(&b->vm) || anm_run(&b->vm))
                 break;
             goto spawned;
         case BULLET_SPAWNING_SLOW:
