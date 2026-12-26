@@ -48,8 +48,20 @@ static struct {
 static int room;                /* STATE_ROOM's: the music room (ITEM_MUSIC) or the results (ITEM_RESULTS) */
 static int room_from_game;
 int title_practice, title_stage;    /* Practice Start, and its stage (0-based) */
+int title_extra;                    /* Extra Start */
 static int practice_cursor;         /* menuCursorBackup */
-static int extra_unlocked;      /* from the save data, once there is one */
+static int extra_unlocked;      /* from the save data */
+
+/* HasExtraUnlocked: shot type sh (character * 2 + shot) cleared Normal or harder without a continue */
+static int extra_ok(int sh)
+{
+    return save.cleared_nc[sh][NORMAL] >= 6 || save.cleared_nc[sh][HARD] >= 6 || save.cleared_nc[sh][LUNATIC] >= 6;
+}
+
+static int extra_char_ok(int c)
+{
+    return extra_ok(c * 2) || extra_ok(c * 2 + 1);
+}
 static int last_difficulty = NORMAL, character, shot;      /* cfg.lastSelectedDifficulty, the GameManager's */
 int title_difficulty = NORMAL, title_shot;                  /* the game chosen, once title_update says so */
 
@@ -206,6 +218,7 @@ static void update_main_menu(void)      /* MainMenu::OnUpdateMainMenu */
 {
     int i, d = move_cursor(ITEMS);
 
+    extra_unlocked = extra_char_ok(0) || extra_char_ok(1);
     if (m.cursor == ITEM_EXTRA && !extra_unlocked)
         m.cursor += d;
     for (i = 0; i < ITEMS; i++) {        /* DrawMenuItem */
@@ -227,8 +240,10 @@ static void update_main_menu(void)      /* MainMenu::OnUpdateMainMenu */
         sound_play(m.cursor == ITEM_QUIT ? SOUND_MENU_CANCEL : SOUND_MENU_SELECT);
         for (i = 0; i < VMS; i++)
             m.vms[i].interrupt = 4;
-        m.state = m.cursor == ITEM_START || m.cursor == ITEM_PRACTICE ? STATE_DIFF_INIT : STATE_LEAVING;
+        m.state = m.cursor == ITEM_START || m.cursor == ITEM_PRACTICE || m.cursor == ITEM_EXTRA ? STATE_DIFF_INIT
+                  : STATE_LEAVING;
         title_practice = m.cursor == ITEM_PRACTICE;
+        title_extra = m.cursor == ITEM_EXTRA;
         if (m.cursor == ITEM_MUSIC || m.cursor == ITEM_RESULTS) {   /* the exit plays, then the room */
             m.state = STATE_ROOM_WAIT;
             room = m.cursor;
@@ -566,41 +581,63 @@ static void draw_keys(void)             /* where the PC shows two digits per row
 
 static void to_difficulty(void)
 {
+    if (title_extra) {                  /* only Extra, and it chosen */
+        interrupt_all(18);
+        m.cursor = 0;
+        return;
+    }
     interrupt_all(6);
     m.cursor = last_difficulty;
 }
 
-static void update_difficulty(void)     /* STATE_DIFFICULTY_SELECT (no Extra yet) */
+static void update_difficulty(void)     /* STATE_DIFFICULTY_SELECT */
 {
     AnmVm *vm = &m.vms[VMS_DIFFICULTY];
     int i;
 
-    move_cursor(4);
-    for (i = 0; i < 4; i++, vm++) {
-        if (i != m.cursor) {
-            vm->color = 0x60000000;
-            set_offset(vm, 0);
-        } else {
-            vm->color = COLOR_BLACK;
-            set_offset(vm, -6);
+    if (!title_extra) {
+        move_cursor(4);
+        for (i = 0; i < 4; i++, vm++) {
+            if (i != m.cursor) {
+                vm->color = 0x60000000;
+                set_offset(vm, 0);
+            } else {
+                vm->color = COLOR_BLACK;
+                set_offset(vm, -6);
+            }
         }
+        vm->flags &= ~VM_VISIBLE_OVR;   /* Extra */
+    } else {
+        for (i = 0; i < 4; i++, vm++)
+            vm->flags &= ~VM_VISIBLE_OVR;
+        vm->color = COLOR_BLACK;
+        set_offset(vm, -6);
     }
-    vm->flags &= ~VM_VISIBLE_OVR;       /* Extra */
     if (input_pressed & BTN_RETURNMENU) {
         m.state = STATE_CHAR_EXIT;
         m.timer = 0;
         interrupt_all(4);
         sound_play(SOUND_MENU_CANCEL);
-        last_difficulty = m.cursor;
-        m.cursor = ITEM_START;
+        if (title_extra)
+            m.cursor = ITEM_EXTRA;
+        else {
+            last_difficulty = m.cursor;
+            m.cursor = title_practice ? ITEM_PRACTICE : ITEM_START;
+        }
     } else if (input_pressed & BTN_SELECTMENU) {
         m.state = STATE_CHAR;
         m.timer = 0;
         interrupt_all(7);
         sound_play(SOUND_MENU_SELECT);
-        m.vms[VMS_DIFFICULTY + m.cursor].interrupt = 8;
-        title_difficulty = last_difficulty = m.cursor;
-        m.cursor = character;
+        if (title_extra) {
+            m.vms[VMS_DIFFICULTY + EXTRA].interrupt = 8;
+            title_difficulty = EXTRA;
+            m.cursor = extra_char_ok(character) ? character : 1 - character;
+        } else {
+            m.vms[VMS_DIFFICULTY + m.cursor].interrupt = 8;
+            title_difficulty = last_difficulty = m.cursor;
+            m.cursor = character;
+        }
         quiet_pairs(VMS_CHARACTER, 2, m.cursor);
     }
 }
@@ -618,7 +655,7 @@ static void update_character(void)      /* STATE_CHARACTER_SELECT */
 {
     if (m.timer < 30)
         return;
-    if (input_pressed & (BTN_LEFT | BTN_RIGHT)) {
+    if ((input_pressed & (BTN_LEFT | BTN_RIGHT)) && !(title_extra && !extra_char_ok(m.cursor ^ 1))) {
         m.cursor ^= 1;
         sound_play(SOUND_MOVE_CURSOR);
         if (input_pressed & BTN_LEFT)
@@ -641,7 +678,7 @@ static void update_character(void)      /* STATE_CHARACTER_SELECT */
         quiet_pairs(VMS_CHARACTER, 2, m.cursor);
         quiet_pairs(VMS_SHOT, 2, m.cursor);
         character = m.cursor;
-        m.cursor = shot;
+        m.cursor = title_extra && !extra_ok(character * 2 + shot) ? 1 - shot : shot;
         sound_play(SOUND_MENU_SELECT);
     }
 }
@@ -718,6 +755,8 @@ static int update_shot(void)            /* STATE_SHOT_SELECT: 1 once the game is
     int i;
 
     move_cursor(2);
+    if (title_extra && !extra_ok(character * 2 + m.cursor))
+        m.cursor = 1 - m.cursor;
     for (i = 0; i < 2; i++)
         m.vms[VMS_SHOT + 2 * i + 1].flags |= VM_COLOR_ADD;
     vm = &m.vms[VMS_SHOT + character * 2];

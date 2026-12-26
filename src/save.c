@@ -135,7 +135,7 @@ void save_init(void)
 
         for (sh = 0; sh < SAVE_SHOTS; sh++)
             for (d = 0; d < SAVE_DIFFS; d++)
-                save.cleared[sh][d] = 6;
+                save.cleared[sh][d] = save.cleared_nc[sh][d] = 6;
     }
     apply();
 }

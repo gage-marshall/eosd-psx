@@ -9,8 +9,8 @@
 #include "music.h"
 #include "stage.h"
 
-#define MSG_MAX     10240
-#define BANK_MAX    (112 * 1024)            /* the largest, Extra's, is 105 KB */
+#define MSG_MAX     MSG_FILE_MAX
+#define BANK_MAX    MSG_BANK_MAX            /* the largest, Extra's, is 105 KB */
 
 /* the lines' VRAM: four slots of 256 4bpp texels x 16 at (384, 256): dialogue lines 0 and 1, intro
    lines 0 and 1; the two text colours' CLUTs at (448, 256) */
@@ -147,6 +147,20 @@ int msg_load(int stage, int chara)
     make_cluts();
     loaded = 1;
     return 0;
+}
+
+u32 *msg_borrow_file(void)
+{
+    loaded = 0;
+    current = -1;
+    return file;
+}
+
+u32 *msg_borrow_bank(void)
+{
+    loaded = 0;
+    current = -1;
+    return bank;
 }
 
 void msg_read(int id)

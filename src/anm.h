@@ -75,6 +75,7 @@ void anm_init(void);
 int anm_load(char *name, int id_offset);        /* gen/anm/NAME.spt: 0, or -1 */
 void anm_unload_all(void);
 int anm_load_backdrop(char *name);              /* gen/bd/NAME.bd into the backdrop's VRAM: 0, or -1 */
+void anm_backdrop_view(int top);                /* a tall backdrop's top row shown (the staff roll's scroll) */
 
 void anm_set_script(AnmVm *vm, int script_id);  /* SetNewScript: position cleared, run from the start */
 void anm_execute(AnmVm *vm, u8 *script);        /* SetAndExecuteScript */

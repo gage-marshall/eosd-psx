@@ -12,6 +12,7 @@
 #include "note.h"
 #include "music.h"
 #include "save.h"
+#include "ending.h"
 
 void on_stack(void (*fn)(void), u32 *top);     /* scratch.s */
 
@@ -53,7 +54,7 @@ int main(void)
     static u32 lost_at[64];
     int i;
     u32 worst_cpu = 0, worst_gpu = 0, frames_played = 0, frames_slow = 0, frames_lost = 0;
-    int playing = 0, loaded = 0;
+    int playing = 0, loaded = 0, ending = 0;
 
     gpu_init();
     canary_set();
@@ -80,13 +81,23 @@ int main(void)
                 if (game_load_stage())
                     game_over = 1;
             }
-            if (game_over) {
+            if (game_over == GAME_ENDING) {
+                playing = 0;
+                ending = 1;
+                ending_start();
+                game_over = 0;
+            } else if (game_over) {
                 playing = 0;
                 if (game_over == GAME_RESULTS)
                     title_results();
                 else
                     title_return();
                 game_over = 0;
+            }
+        } else if (ending) {
+            if (ending_update()) {
+                ending = 0;
+                title_results();
             }
         } else if (title_update() == TITLE_START) {
             game_difficulty = title_difficulty;
@@ -107,6 +118,8 @@ int main(void)
             on_scratch(game_draw);
             canary_check("draw");
         }
+        else if (ending)
+            ending_draw();
         else
             title_draw();
         frame_end();

@@ -11,6 +11,7 @@ void title_return(void);
 void title_results(void);       /* a game ended: the results (name entry, stats), then the main menu */
 extern int title_difficulty, title_shot;
 extern int title_practice, title_stage;     /* Practice Start: its stage, 0-based */
+extern int title_extra;                     /* Extra Start (title_difficulty is EXTRA) */
 void title_restore(int difficulty, int character, int shot);    /* the save's last choices */
 void title_remember(int *difficulty, int *character, int *shot);    /* the game chosen: EASY..LUNATIC, REIMU_A..MARISA_B */            /* back from a game: the title loads its sprites again */
 

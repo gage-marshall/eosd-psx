@@ -13,6 +13,8 @@ extern int game_next_stage;     /* the stage ended: main loads the next with gam
 extern int game_over;           /* GAME_QUIT: back to the title; GAME_RESULTS: the game's end, to the results */
 #define GAME_QUIT       1
 #define GAME_RESULTS    2
+#define GAME_ENDING     3       /* stage 6 cleared: the ending, then the results */
+extern int game_seen_ending;    /* this ending was seen before: it may be hurried (Ending's hasSeenEnding) */
 extern int game_completed;      /* the last stage was cleared */
 extern int game_practice, game_practice_stage;     /* Practice Start: one stage (0-based); set before game_init */
 extern s32 game_lost;           /* TV frames lost to slowdown, this game */

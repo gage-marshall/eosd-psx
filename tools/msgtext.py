@@ -45,13 +45,16 @@ def natural_width(s, fontpath, px=PX):
 
 def render(s, fontpath, max_w=None, px=PX):
     """A line as (width, height, 4bpp texels, low nibble first): width a multiple of 4. A line wider than
-    max_w is squeezed to it."""
+    max_w is squeezed to it. s is a string, or a list of (x, string) columns."""
     S = 4
     f = font(fontpath, px)
-    w = max(4, int(f.getlength(s) / S) + 3)
+    parts = s if isinstance(s, list) else [(0, s)]          # [(x in PSX pixels, text)]: columns
+    w = max(4, max(int(x + f.getlength(t) / S) for x, t in parts) + 3)
     big = Image.new('L', (w * S, H * S), 0)
-    if s:
-        ImageDraw.Draw(big).text((S, BASE * S), s, font=f, fill=255, anchor='ls', stroke_width=1, stroke_fill=255)
+    for x, t in parts:
+        if t:
+            ImageDraw.Draw(big).text((S + x * S, BASE * S), t, font=f, fill=255, anchor='ls',
+                                     stroke_width=1, stroke_fill=255)
     if max_w and w > max_w:
         big = big.resize((max_w * S, H * S), Image.BOX)
         w = max_w

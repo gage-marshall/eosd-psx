@@ -281,6 +281,17 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
 - All six stages and Extra, bosses and spell cards, continues, the ending, staff roll, results, music room,
   practice. High scores and unlocks on the memory card in place of `score.dat`.
 - Replays: maybe, as our own format (input logs replay deterministically in fixed point).
+- **Done: Extra Start and the endings.** Extra unlocks when a shot type has cleared Normal or harder without
+  a continue (the PC's rule), and starts the Extra stage with 2 lives, 3 bombs and no extends.
+  Clearing stage 6 plays the shot type's ending (or the bad one, on Easy or after a continue), then the
+  staff roll, then the results (`src/ending.c`, from `Ending.cpp`). `tools/ending.py` turns each `.end`
+  script into ASCII commands with its lines in English from the patch's `.end.jdiff`, rendered at 10 px;
+  thcrap's `<c$Name:$12345678>` becomes a speaker column. The ending reads the game's keys: Shot hurries a
+  line, Skip runs it fast once that ending has been seen. Fades to white dim the picture and add white
+  (exact for the picture); fades to black subtract.
+- The backdrop's VRAM is a 256-row ring at (320, 0): the staff roll's 320x390 picture shows its bottom 240
+  rows first and uploads the rows above as it scrolls, from the load buffer. The fade dither moved to
+  (320, 256) to make room.
 
 ### 8. The disc
 - `build.sh disc GAME_DIR`: converts the player's copy, builds the EXE and the XA, and writes a BIN/CUE with

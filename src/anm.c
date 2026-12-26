@@ -18,12 +18,12 @@
 #define BD_PAGE0    ((BD_X / 64) | 2 << 7)              /* 16bpp, x 320-575 */
 #define BD_PAGE1    (((BD_X + 256) / 64) | 2 << 7)      /* x 576-831 */
 
-/* the fade pattern: an 8x8 4bpp texture under the backdrop, and 16-entry CLUTs beside it, CLUT n
-   drawing the pattern's first n of 16 levels */
+/* the fade pattern: an 8x8 4bpp texture at (320, 256), below the backdrop's ring and left of the text
+   slots, and 16-entry CLUTs under it, four a row, CLUT n drawing the pattern's first n of 16 levels */
 #define DITHER_X    320
-#define DITHER_Y    240
+#define DITHER_Y    256
 #define DITHER_PAGE ((DITHER_X / 64) | (DITHER_Y / 256) << 4)     /* 4bpp */
-#define DITHER_CLUT(n)  ((u16)((DITHER_X + 16 * (n)) / 16 | (DITHER_Y + 8) << 6))
+#define DITHER_CLUT(n)  ((u16)((DITHER_X + 16 * ((n) & 3)) / 16 | (DITHER_Y + 8 + ((n) >> 2)) << 6))
 
 #define CLUT_ROWS   128
 #define TINT_ROWS   16
@@ -56,8 +56,8 @@ static u32 arena[ARENA / 4];
 static u32 arena_used;
 
 /* the sheets' texture pages, 8bpp, filled in this order. The 5th and 6th sit under the dialogue's text
-   slots and stop above the CLUT rows at y 480. The 7th and 8th share VRAM with the title's backdrop
-   (x 320-639) and the dither CLUTs (y 248): only the game, with no backdrop, gets that far. */
+   slots and stop above the CLUT rows at y 480. The 7th and 8th share VRAM with the backdrop (x 320-639):
+   only the game, with no backdrop, gets that far. */
 #define NPAGES  8
 static struct { s16 x, y, h; } pages[NPAGES] = {
     { 768, 0, 256 }, { 896, 0, 256 }, { 768, 256, 224 }, { 896, 256, 224 }, { 512, 256, 224 }, { 640, 256, 224 },
@@ -129,7 +129,7 @@ void anm_init(void)
     for (n = 0; n < 16; n++)            /* CLUT n: levels below n marked (black, STP), the rest clear */
         for (i = 0; i < 16; i++)
             cluts[16 * n + i] = (u16)(i < n ? 0x8000 : 0);
-    upload(DITHER_X, DITHER_Y + 8, 256, 1, (u32 *)cluts);
+    upload(DITHER_X, DITHER_Y + 8, 64, 4, (u32 *)cluts);
     anm_unload_all();
 }
 
@@ -290,20 +290,76 @@ int anm_load(char *name, int id_offset)
     return 0;
 }
 
+/* The backdrop's VRAM is a ring of 256 rows: image row r at VRAM row r & 255, drawn from v = the view's
+   top row & 255, which the GPU wraps. A backdrop taller than 240 rows (the staff roll's) shows its
+   bottom 240 first and keeps the rows above in the load buffer, idle then, to upload as it scrolls up. */
+static int bd_h = 240, bd_loaded, bd_view;
+
+static void bd_rows(int r0, int n, u32 *src)            /* image rows r0.. into the ring */
+{
+    int k;
+
+    while (n > 0) {
+        k = 256 - (r0 & 255);
+        if (k > n)
+            k = n;
+        upload(BD_X, r0 & 255, 320, k, src);
+        src += 160 * k;
+        r0 += k;
+        n -= k;
+    }
+}
+
 int anm_load_backdrop(char *name)
 {
     char file[48];
-    int n;
+    int fd, n, h, extra;
 
     path(file, "bd/", name, ".bd");
     upload_flush();
-    n = host_load(file, loadbuf, LOADBUF);
-    if (n < 8 || loadbuf[0] != 0x31444B42 || U16AT(loadbuf, 4) != 320 || U16AT(loadbuf, 6) != 240) {
-        printf("anm: can't load %s (%d)\n", file, n);       /* 'BKD1', 320x240 */
+    fd = host_open(file, HOST_READ);
+    n = fd < 0 ? -1 : host_read(fd, loadbuf, 8);
+    h = U16AT(loadbuf, 6);
+    extra = h - 240;
+    if (n != 8 || loadbuf[0] != 0x31444B42 || U16AT(loadbuf, 4) != 320 || extra < 0 ||
+        640 * extra > LOADBUF - 448 * 4 * 8) {
+        printf("anm: can't load %s (%d)\n", file, n);       /* 'BKD1', 320 wide, 240 to 473 high */
+        if (fd >= 0)
+            host_close(fd);
         return -1;
     }
-    upload(BD_X, 0, 320, 240, loadbuf + 2);
+    host_seek(fd, 8 + 640 * extra, HOST_SET);               /* the bottom 240 rows, shown first */
+    n = host_read(fd, loadbuf, 640 * 240);
+    if (n == 640 * 240)
+        bd_rows(extra, 240, loadbuf);
+    if (extra) {                                            /* the rows above, kept */
+        host_seek(fd, 8, HOST_SET);
+        n = host_read(fd, loadbuf, 640 * extra) == 640 * extra ? n : -1;
+    }
+    host_close(fd);
+    bd_h = h;
+    bd_loaded = bd_view = extra;
+    if (n != 640 * 240) {
+        printf("anm: %s is short\n", file);
+        return -1;
+    }
     return 0;
+}
+
+/* a tall backdrop's view: its top row, the rows coming into view uploaded at the frame's end */
+void anm_backdrop_view(int top)
+{
+    int k = 0;
+
+    if (top < 0)
+        top = 0;
+    if (top > bd_h - 240)
+        top = bd_h - 240;
+    while (bd_loaded > top && k++ < 4) {
+        bd_loaded--;
+        upload_later(BD_X, bd_loaded & 255, 320, 1, loadbuf + 160 * bd_loaded);
+    }
+    bd_view = top < bd_loaded ? bd_loaded : top;
 }
 
 /* ---- scripts --------------------------------------------------------------------------------------- */
@@ -777,7 +833,7 @@ static void dither_node(int x0, int y0, int x1, int y1, int n)
     u32 *p = pr(9);
 
     p[0] = 0xE6000001;                              /* set the mask bit */
-    p[1] = 0xE2000000 | 31 | 31 << 5 | (DITHER_Y / 8) << 15;    /* window: 8x8 at the pattern */
+    p[1] = 0xE2000000 | 31 | 31 << 5 | ((DITHER_Y & 255) / 8) << 15;    /* window: 8x8 at the pattern */
     p[2] = 0xE1000000 | DITHER_PAGE | 1 << 5 | 1 << 10;
     p[3] = 0x67000000;                              /* textured rectangle, semi-transparent, raw */
     p[4] = XY(x0, y0);
@@ -909,13 +965,13 @@ void anm_draw_backdrop(int bright)
     p = pr(4);
     p[0] = 0x64000000 | m << 16 | m << 8 | m;       /* textured rectangle, opaque, modulated */
     p[1] = XY(0, 0);
-    p[2] = 0;
+    p[2] = (u32)(bd_view & 255) << 8;
     p[3] = 240 << 16 | 256;
     set_page(BD_PAGE1);
     p = pr(4);
     p[0] = 0x64000000 | m << 16 | m << 8 | m;
     p[1] = XY(256, 0);
-    p[2] = 0;
+    p[2] = (u32)(bd_view & 255) << 8;
     p[3] = 240 << 16 | 64;
 }
 

@@ -9,6 +9,7 @@ Each step is FRAME:BUTTONS, the buttons held from that frame on ('+' between the
 Test flags, written to gen/test/flags.bin beside it (and removed with it):
     --stages        every stage counts as cleared, so Practice Start offers them all
     --invincible    the player starts invincible, as the pause code makes her
+    --ending        a game clears stage 6 at once, on to its ending (not Practice Start)
 """
 import os
 import struct
@@ -27,6 +28,9 @@ for arg in sys.argv[1:]:
         continue
     if arg == '--invincible':
         flags |= 2
+        continue
+    if arg == '--ending':
+        flags |= 4
         continue
     frame, _, names = arg.partition(':')
     bits = 0

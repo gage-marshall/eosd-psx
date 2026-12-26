@@ -61,6 +61,8 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import anm as anmlib
 import ecl
+import ending
+import json
 import msg
 import msgtext
 import names
@@ -580,6 +582,20 @@ def main():
         data, squeezed = resulttext.bank(a.thcrap)
         open(os.path.join(a.out, 'msg', 'result.txb'), 'wb').write(data)
         print(f'{"resulttext":10} text          {len(data):6} bytes' + (f', squeezed: {squeezed}' if squeezed else ''))
+    if a.thcrap:                # the endings and the staff roll (tools/ending.py)
+        lang, fontpath = msgtext.patch_files(a.thcrap)
+        for path in sorted(glob.glob(os.path.join(a.game, '*', '*.end'))):
+            name = os.path.splitext(os.path.basename(path))[0]
+            if want and name not in want:
+                continue
+            jd = os.path.join(lang, name + '.end.jdiff')
+            jdiff = json.load(open(jd, encoding='utf-8-sig')) if os.path.exists(jd) else {}
+            script, bank, warnings, widest = ending.convert(open(path, 'rb').read(), jdiff, fontpath)
+            open(os.path.join(a.out, 'msg', name + '.es'), 'wb').write(script)
+            open(os.path.join(a.out, 'msg', name + '.txb'), 'wb').write(bank)
+            for w in warnings:
+                print(f'{name}: {w}')
+            print(f'{name:10} ending        {len(script):6} bytes, text {len(bank):6} bytes, widest line {widest}')
     if a.thcrap and (not want or 'musicroom' in want):     # the music room's titles and comments
         files, warnings = musicroom.banks(a.thcrap)
         for fname, data in files.items():

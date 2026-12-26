@@ -40,6 +40,7 @@
 #define FIELD_H 224
 
 static int stage = 1, paused, code_pos, shot_type, continues_used;
+int game_seen_ending;
 int game_completed;                 /* the last stage cleared: the score table's (C) */
 int game_practice, game_practice_stage;     /* Practice Start: one stage (0-based), then the results */
 s32 game_lost;                      /* TV frames lost to slowdown this game (main counts them) */
@@ -178,7 +179,7 @@ int game_init(int shot)
     gm_start(game_difficulty);
     gm_time_stopped = 0;
     shot_type = shot;
-    stage = game_practice ? game_practice_stage + 1 : 1;
+    stage = game_practice ? game_practice_stage + 1 : difficulty == EXTRA ? 7 : 1;
     continues_used = 0;
     game_completed = 0;
     game_lost = 0;
@@ -188,6 +189,11 @@ int game_init(int shot)
     player_power = 0;
     if (test_flags & 2)
         player_invincible = 1;
+    if (difficulty == EXTRA) {          /* the defaults, and no extends */
+        player_lives = 2;
+        player_bombs = 3;
+        lives_earned = 4;
+    }
     if (game_practice) {                /* GameManager_AddedCallback: the defaults, and power for the stage */
         player_lives = 2;               /* DEFAULT_LIFE_COUNT */
         player_bombs = 3;               /* DEFAULT_BOMB_COUNT */
@@ -198,7 +204,13 @@ int game_init(int shot)
         if (hud_high_score < 1000000)
             hud_high_score = 1000000;
     }
-    return game_load_stage();
+    if (game_load_stage())
+        return -1;
+    if ((test_flags & 4) && !game_practice) {     /* a test: stage 6 cleared at once, on to the ending */
+        stage = 6;
+        msg_stage_end = 1;
+    }
+    return 0;
 }
 
 /* the stage clear's bonus (GuiImpl's finishedStage): the stage, graze and power, times point items */
@@ -358,15 +370,18 @@ void game_update(void)
         }
         stage++;
         note("game: stage %d ends at frame %d\n", stage - 1, (s32)input_frame, 0);
-        if (difficulty < EXTRA) {       /* Clrd, as GameManager's stage end */
+        if (stage == 7 && difficulty < EXTRA)   /* the ending's: seen before, it may be skipped */
+            game_seen_ending = continues_used ? save.cleared[shot_type][difficulty] >= 6
+                                              : save.cleared_nc[shot_type][difficulty] >= 6;
+        {                               /* Clrd, as GameManager's stage end */
             if (!continues_used && save.cleared_nc[shot_type][difficulty] < stage - 1)
                 save.cleared_nc[shot_type][difficulty] = (u8)(stage - 1);
             if (save.cleared[shot_type][difficulty] < stage - 1)
                 save.cleared[shot_type][difficulty] = (u8)(stage - 1);
         }
-        if (stage > 6) {
+        if (stage > 6) {                /* stage 6, or the Extra stage */
             game_completed = 1;
-            game_over = GAME_RESULTS;   /* the ending comes later */
+            game_over = difficulty < EXTRA ? GAME_ENDING : GAME_RESULTS;
         }
         else
             game_next_stage = 1;        /* main loads it, off the scratchpad stack */

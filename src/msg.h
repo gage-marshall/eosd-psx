@@ -16,6 +16,10 @@ void msg_update(void);              /* once a frame */
 int msg_active(void);               /* a script is running: IsMsgActive */
 int msg_wait(void);                 /* the timeline should wait for it: MsgWait */
 void msg_draw(void);                /* the dialogue screen, over the playfield */
+#define MSG_FILE_MAX    10240
+#define MSG_BANK_MAX    (106 * 1024)    /* the largest, Extra's, is 102.5 KB */
+u32 *msg_borrow_file(void);         /* its buffers, for the ending while no stage runs */
+u32 *msg_borrow_bank(void);
 
 extern int msg_stage_finished;      /* STAGE_RESULTS: the stage clear shows (1), and its bonus was paid (2) */
 extern int msg_stage_end;           /* STAGE_END: move on to the next stage */
