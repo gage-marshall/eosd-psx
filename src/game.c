@@ -29,6 +29,7 @@
 #include "banner.h"
 #include "stage.h"
 #include "music.h"
+#include "stagemenu.h"
 
 #define FIELD_X 16
 #define FIELD_Y 8
@@ -36,17 +37,12 @@
 #define FIELD_H 224
 
 static int stage = 1, paused, code_pos, shot_type, continues_used;
-static int retry_state, retry_timer;     /* the continue menu: RETRY_*, or 0 when it is closed */
+static int retry_state;                  /* the continue menu is open */
 static s32 stage_score;                 /* the stage clear's bonus, for its screen */
 static int shake_timer, shake_dur, shake_from, shake_to;
 static int clip_x = FIELD_X, clip_y = FIELD_Y, clip_w = FIELD_W, clip_h = FIELD_H;
 
 #define MAX_CONTINUE_CREDITS    3
-#define RETRY_OPENING   1
-#define RETRY_YES       2
-#define RETRY_NO        3
-#define RETRY_CHOSE_YES 4
-#define RETRY_CHOSE_NO  5
 static u16 code[10] = {PAD_UP, PAD_UP, PAD_DOWN, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_LEFT, PAD_RIGHT,
                        PAD_CIRCLE, PAD_CROSS};
 
@@ -202,92 +198,69 @@ static void stage_clear(void)
 /* the continue menu: OnUpdateRetryMenu. The game stands still while it shows. */
 static void retry_update(void)
 {
-    u16 p = input_pressed;
+    int r;
 
     if (continues_used >= MAX_CONTINUE_CREDITS || difficulty >= EXTRA) {
+        retry_state = 0;
         gui_score = game_score;
         game_over = 1;
         return;
     }
-    switch (retry_state) {
-    case RETRY_OPENING:
-        if (retry_timer <= 8)
-            break;
-        retry_state = RETRY_NO;         /* the cursor opens on No, as the PC */
-        retry_timer = 0;
-        /* fall through */
-    case RETRY_NO:
-        if (retry_timer >= 30) {
-            if (p & (BTN_UP | BTN_DOWN))
-                retry_state = RETRY_YES;
-            if (p & BTN_SHOOT) {
-                retry_state = RETRY_CHOSE_NO;
-                retry_timer = 0;
-            }
-        }
-        break;
-    case RETRY_YES:
-        if (retry_timer >= 4) {
-            if (p & (BTN_UP | BTN_DOWN))
-                retry_state = RETRY_NO;
-            if (p & BTN_SHOOT) {
-                retry_state = RETRY_CHOSE_YES;
-                retry_timer = 0;
-            }
-        }
-        break;
-    case RETRY_CHOSE_NO:
-        if (retry_timer >= 20) {
-            retry_state = 0;
-            gui_score = game_score;
-            game_over = 1;
-            return;
-        }
-        break;
-    case RETRY_CHOSE_YES:
-        if (retry_timer >= 30) {
-            retry_state = 0;
-            continues_used++;
-            note("game: continue %d at frame %d\n", continues_used, (s32)input_frame, 0);
-            game_score = gui_score = continues_used;
-            next_increment = 0;
-            player_lives = 2;
-            player_bombs = 3;
-            player_graze = 0;
-            point_items = 0;
-            player_power = 0;
-            lives_earned = 0;
-            return;
-        }
-        break;
+    r = smenu_retry_update(input_pressed);
+    if (r == SMENU_QUIT) {
+        retry_state = 0;
+        gui_score = game_score;
+        game_over = 1;
+    } else if (r == SMENU_CONTINUE) {
+        retry_state = 0;
+        continues_used++;
+        note("game: continue %d at frame %d\n", continues_used, (s32)input_frame, 0);
+        game_score = gui_score = continues_used;
+        next_increment = 0;
+        player_lives = 2;
+        player_bombs = 3;
+        player_graze = 0;
+        point_items = 0;
+        player_power = 0;
+        lives_earned = 0;
+        hud_redraw();
     }
-    retry_timer++;
 }
 
-/* the pause screen: Start resumes; the code, entered while paused, toggles invincibility */
+/*
+ * The pause menu (OnUpdateGameMenu): Start or Return to Game resumes, Return to Title quits. The code,
+ * entered while paused, toggles invincibility as the menu closes: its last button, cross, would choose a
+ * menu item, so it goes to the code instead.
+ */
 static void pause_update(void)
 {
-    u16 p = input_pad_pressed;
+    u16 p = input_pad_pressed, menu = input_pressed;
+    int r;
 
     if (p & PAD_SELECT) {               /* test control: the next shot type, from the start */
         game_restart = (player.shot + 1) & 3;   /* main loads it, off the scratchpad stack */
         return;
     }
-    if (p & PAD_START) {
+    if (p) {
+        if (code_pos < 10 && (p & code[code_pos])) {
+            if (++code_pos == 10)
+                menu &= ~BTN_SHOOT;
+        } else if (code_pos < 10)
+            code_pos = (p & code[0]) ? 1 : 0;
+    }
+    r = smenu_pause_update(menu, (p & PAD_START) != 0);
+    if (r == SMENU_RESUME) {
         paused = 0;
         if (code_pos == 10) {
             player_invincible ^= 1;
             hud_redraw();
             sound_chime();
         }
-        return;
+    } else if (r == SMENU_QUIT) {
+        paused = 0;
+        gui_score = game_score;
+        game_over = 1;
     }
-    if (!p)
-        return;
-    if (code_pos < 10 && (p & code[code_pos]))
-        code_pos++;
-    else
-        code_pos = (p & code[0]) ? 1 : 0;
 }
 
 /* Test runs: where the worst CPU frame's time went, in scanlines (root counter 1) */
@@ -331,8 +304,8 @@ void game_update(void)
 {
     if (player_out_of_lives) {          /* the player's last life went: the continue menu */
         player_out_of_lives = 0;
-        retry_state = RETRY_OPENING;
-        retry_timer = 0;
+        retry_state = 1;
+        smenu_retry_open();
         note("game: out of lives at frame %d\n", (s32)input_frame, 0, 0);
     }
     if (retry_state) {
@@ -346,6 +319,7 @@ void game_update(void)
     if (input_pad_pressed & PAD_START) {
         paused = 1;
         code_pos = 0;
+        smenu_pause_open();
         return;
     }
     /* test controls, until items and the character select exist */
@@ -397,23 +371,6 @@ void game_update(void)
     PROF(5);
 }
 
-/* the continue menu, in text until the HUD's sprites come (phase 5) */
-static void draw_retry(void)
-{
-    static char credits[] = "Credits 0";
-    int yes = retry_state == RETRY_YES || retry_state == RETRY_CHOSE_YES;
-    int no = retry_state == RETRY_NO || retry_state == RETRY_CHOSE_NO;
-
-    rect(FIELD_X, FIELD_Y, FIELD_W, FIELD_H, RGB(0, 0, 0), BLEND_HALF);   /* the field, darkened by half */
-    if (retry_state == RETRY_OPENING)
-        return;
-    credits[8] = (char)('0' + MAX_CONTINUE_CREDITS - continues_used);
-    text(FIELD_X + 60, FIELD_Y + 80, "Continue?", 1, RGB(240, 240, 240), RGB(192, 192, 192), 0);
-    text(FIELD_X + 60, FIELD_Y + 94, credits, 1, 0x808080, 0x808080, 0);
-    text(FIELD_X + 72, FIELD_Y + 116, "Yes", 1, yes ? RGB(240, 96, 96) : 0x606060, yes ? RGB(240, 96, 96) : 0x606060, 0);
-    text(FIELD_X + 72, FIELD_Y + 130, "No", 1, no ? RGB(240, 96, 96) : 0x606060, no ? RGB(240, 96, 96) : 0x606060, 0);
-}
-
 void game_draw(void)
 {
     PROF(12);
@@ -445,10 +402,7 @@ void game_draw(void)
     hud_draw_field();
     clip_rect(0, 0, 320, 240);
     hud_draw_panel();
-    if (retry_state)
-        draw_retry();
-    if (paused)
-        text(FIELD_X + 72, FIELD_Y + 104, "PAUSED", 1, 0xFFFFFF, 0xC0C0C0, 0);
+    smenu_draw(MAX_CONTINUE_CREDITS - continues_used);
 }
 
 void game_debug(void)
