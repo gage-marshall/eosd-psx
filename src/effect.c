@@ -209,18 +209,90 @@ void effects_update(void)
     }
 }
 
+/* The commonest effect, an unrotated scaled additive sprite (sparks, glows), straight into one open run of
+   the list rather than through anm_draw_2d's general path: the same quad, word for word (its corners as
+   anm_draw_2d works them, its colour scaled by alpha as emit's additive case, the additive CLUT). The
+   quad's own page word sets the GPU's page, so anm_page follows it. Anything else closes the run and goes
+   the long way, keeping the pool's order. */
+#define RND(v)  (((v) + 0x8000) >> 16)
+#define QXY(x, y)   ((u32)(y) << 16 | ((u32)(x) & 0xFFFF))
+
+static u32 *bp, *bfirst, *blast;
+
+static void run_close(void)
+{
+    if (bp)
+        prim_close(bfirst, blast, bp);
+    bp = 0;
+}
+
+static int draw_quick(AnmVm *vm)
+{
+    AnmSprite *s = vm->sprite;
+    u32 c = vm->color, a = c >> 24, r, g, b, page, *p;
+    s32 w2, h2, left, top;
+    int x0, y0, x1, y1, u0, v0, u1, v1;
+
+    if (!s || !c || vm->rot[2] || (vm->sx == FX(1) && vm->sy == FX(1)) ||
+        (vm->flags & (VM_VISIBLE | VM_VISIBLE_OVR | VM_ADDITIVE | VM_COLOR_ADD | VM_ANCHOR_LEFT | VM_ANCHOR_TOP))
+        != (VM_VISIBLE | VM_VISIBLE_OVR | VM_ADDITIVE))
+        return 0;
+    w2 = s->pw * vm->sx;
+    h2 = s->ph * vm->sy;
+    left = vm->pos[0] - (w2 >> 1);
+    top = vm->pos[1] - (h2 >> 1);
+    x0 = RND(left) >> 1;
+    y0 = RND(top) >> 1;
+    x1 = RND(left + w2) >> 1;
+    y1 = RND(top + h2) >> 1;
+    r = ((c >> 16 & 255) * a * 257) >> 17;
+    g = ((c >> 8 & 255) * a * 257) >> 17;
+    b = ((c & 255) * a * 257) >> 17;
+    page = s->tpage | 1 << 5;
+    u0 = s->u, v0 = s->v, u1 = s->u + s->w, v1 = s->v + s->h;
+    if (u1 > 255)
+        u1 = 255;
+    if (v1 > 255)
+        v1 = 255;
+    blast = bp;
+    *bp = 9u << 24 | ((u32)(bp + 10) & 0x00FFFFFF);
+    p = bp + 1;
+    bp += 10;
+    p[0] = 0x2E000000 | b << 16 | g << 8 | r;
+    p[1] = QXY(x0, y0);
+    p[2] = (u32)(u16)(s->clut + 64) << 16 | v0 << 8 | u0;
+    p[3] = QXY(x1, y0);
+    p[4] = page << 16 | v0 << 8 | u1;
+    p[5] = QXY(x0, y1);
+    p[6] = v1 << 8 | u0;
+    p[7] = QXY(x1, y1);
+    p[8] = v1 << 8 | u1;
+    anm_page = page;
+    return 1;
+}
+
 void effects_draw(void)
 {
     Effect *e = effects;
-    int i;
+    int i, n = effect_count;
 
+    bp = 0;
     for (i = 0; i < MAX_EFFECTS; i++, e++) {
         if (!e->s.used)
             continue;
         e->vm.pos[0] = e->s.x + REGION_X;
         e->vm.pos[1] = e->s.y + REGION_Y;
+        if (!bp && n > 0) {
+            bfirst = bp = prim_open(n * 10 + 4);
+            blast = 0;
+        }
+        n--;
+        if (bp && draw_quick(&e->vm))
+            continue;
+        run_close();
         anm_draw_2d_rotated(&e->vm);
     }
+    run_close();
 }
 
 void effects_debug(void)

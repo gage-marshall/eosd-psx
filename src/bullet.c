@@ -241,11 +241,12 @@ static int spawn_single(Shooter *s, int i1, int i2, s32 aim)
     b->despawn_sprite = (s16)(templates[type][4].sprite_id + effect_color(b, s->color));
     if (b->ex_flags & (EX_SPAWN_EFFECT_SHORT | EX_SPAWN_EFFECT | EX_SPAWN_EFFECT_LONG)) {
         i = b->ex_flags & EX_SPAWN_EFFECT_SHORT ? 1 : b->ex_flags & EX_SPAWN_EFFECT ? 2 : 3;
-        anm_set_script(&b->vm, scripts[type][i]);    /* as the template, cheaper than copying it (uncached) */
+        b->vm = templates[type][i];     /* a copy, not anm_set_script: this runs deep in an enemy's script, and
+                                           restarting adds three frames to a stack with little to spare */
         anm_set_sprite(&b->vm, b->vm.sprite_id + effect_color(b, s->color));
         b->state = (u8)(BULLET_FIRED + i);
     } else {
-        anm_set_script(&b->vm, scripts[type][0]);
+        b->vm = templates[type][0];
         anm_set_sprite(&b->vm, b->main_sprite);
     }
     face(b);
@@ -725,7 +726,7 @@ void bullets_update(void)
         spawned:
             b->state = BULLET_FIRED;
             b->timer = 0;
-            anm_set_script(&b->vm, scripts[b->type][0]);
+            anm_set_script(&b->vm, scripts[b->type][0]);    /* as the template, cheaper than copying it */
             anm_set_sprite(&b->vm, b->main_sprite);
             face(b);
             /* fall through */

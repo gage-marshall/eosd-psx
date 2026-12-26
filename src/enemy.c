@@ -339,6 +339,39 @@ static void unhandled(int op)
 }
 
 /* RunEcl: -1 when the enemy deletes itself */
+/* The bodies of the instructions with big locals, out of run_ecl: its frame is on every deep path (a boss's
+   special move spawning bullets from inside it), and the compiler keeps every case's locals in it. */
+static void laser_op(Enemy *e, u8 *a, int aimed)
+{
+    Shooter ls;
+    int n;
+
+    ls.x = e->pos[0] + e->shoot_off[0];
+    ls.y = e->pos[1] + e->shoot_off[1];
+    ls.sprite = S16(a, 0);
+    ls.color = S16(a, 1);
+    ls.angle1 = get_f(e, I32(a, 1));
+    ls.speed1 = get_f(e, I32(a, 2));
+    ls.ex_f[0] = get_f(e, I32(a, 3));
+    ls.ex_f[1] = get_f(e, I32(a, 4));
+    ls.ex_f[2] = get_f(e, I32(a, 5));
+    ls.ex_f[3] = I32(a, 6);
+    for (n = 0; n < 5; n++)
+        ls.ex_i[n] = I32(a, 7 + n);
+    ls.flags = (u32)I32(a, 12);
+    e->lasers[e->laser_store & 31] = (s8)laser_spawn(&ls, aimed);
+}
+
+static void create_op(Enemy *e, u8 *a)
+{
+    s32 p[3];
+    int n;
+
+    for (n = 0; n < 3; n++)
+        p[n] = get_f(e, I32(a, 1 + n));
+    spawn(I32(a, 0), p, S16(a, 8), S16(a, 9), I32(a, 5));
+}
+
 static int run_ecl(Enemy *e)
 {
     u8 *ip, *a;
@@ -541,24 +574,7 @@ restart:
             break;
         case OP_LASER_CREATE:
         case OP_LASER_CREATE_AIMED:
-            {
-                Shooter ls;
-
-                ls.x = e->pos[0] + e->shoot_off[0];
-                ls.y = e->pos[1] + e->shoot_off[1];
-                ls.sprite = S16(a, 0);
-                ls.color = S16(a, 1);
-                ls.angle1 = get_f(e, I32(a, 1));
-                ls.speed1 = get_f(e, I32(a, 2));
-                ls.ex_f[0] = get_f(e, I32(a, 3));
-                ls.ex_f[1] = get_f(e, I32(a, 4));
-                ls.ex_f[2] = get_f(e, I32(a, 5));
-                ls.ex_f[3] = I32(a, 6);
-                for (n = 0; n < 5; n++)
-                    ls.ex_i[n] = I32(a, 7 + n);
-                ls.flags = (u32)I32(a, 12);
-                e->lasers[e->laser_store & 31] = (s8)laser_spawn(&ls, op == OP_LASER_CREATE_AIMED);
-            }
+            laser_op(e, a, op == OP_LASER_CREATE_AIMED);
             break;
         case OP_LASER_ROTATE:
         case OP_LASER_ROTATE_FROM_PLAYER:
@@ -695,13 +711,7 @@ restart:
             game_spell_bg(0);
             break;
         case OP_ENEMY_CREATE:
-            {
-                s32 p[3];
-
-                for (n = 0; n < 3; n++)
-                    p[n] = get_f(e, I32(a, 1 + n));
-                spawn(I32(a, 0), p, S16(a, 8), S16(a, 9), I32(a, 5));
-            }
+            create_op(e, a);
             break;
         case OP_ENEMY_KILL_ALL:
             kill_all();
