@@ -75,6 +75,12 @@ game's data, converted from your copy, so it is for you alone: please don't shar
 
 The play buttons can be changed under Options → Key Config.
 
+### Invincibility
+
+Haven't played in years, or just want to see Flandre's spell cards? Pause with Start, enter
+↑ ↑ ↓ ↓ ← → ← → ○ ×, then press Start to resume. A chime confirms it and "Invincible" appears in the side
+panel. Enter it again to turn it off.
+
 ## Building from source
 
 For working on the port itself. You need the MIPS compiler
