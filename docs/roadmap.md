@@ -300,6 +300,14 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
   with their colour scaled by alpha. Same frame: 480 lines (the cancel 197 to 29, the bullet update 266 to
   77). Spawning costs about 1,500 cycles a bullet (the template copy, divides, calls); not yet worth
   hand-written code. Popup digits divide by multiplying; a full item pool stops scanning for the frame.
+- **Item floods.** A card's end or timeout turns every bullet into a star item (up to the pool's 512), all
+  flying to the player. Each item's steering went through an angle and back (atan2, then sine and cosine,
+  about 490 cycles); `fx_dir8` scales the vector to 14 significant bits and multiplies by a tabled inverse
+  square root (within 0.002 pixels a frame of exact). Items draw through `anm_draw_fast`'s rectangle. At 512
+  items: update 178 lines to 102, draw 152 to 79; frames lost to Patchouli's first timeout, 33 to 4.
+- **Copying a vm is dear.** 172 bytes through uncached memory with the write buffer full: about 610 cycles,
+  measured, against 480 for restarting its script (`anm_set_script`), which leaves the same state when the
+  script's first frame draws no random numbers (no bullet or item script does). Bullets now restart theirs.
 - Measuring: `padscript.py --window=A-B` averages each part of the frame over frames A to B, and counts
   which path each bullet took (C, the packer, flares) in the window and in the worst frame.
 

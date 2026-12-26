@@ -43,6 +43,7 @@ void items_init(void)
     for (i = 0; i < MAX_ITEMS; i++)
         items[i].used = 0;
     next_item = 0;
+    fx_dir8_init();
     item_count = 0;
 }
 
@@ -81,7 +82,7 @@ void item_spawn(s32 x, s32 y, int type, int state)
             it->vx = x;
             it->vy = y;
         }
-        anm_set_script(&it->vm, SCRIPT_ITEMS + type);
+        anm_set_script(&it->vm, SCRIPT_ITEMS + type);   /* cheaper than copying a ready one (uncached) */
         it->vm.color = 0xFFFFFFFF;
         it->indicator_hidden = 1;
         return;
@@ -230,7 +231,7 @@ void items_update(void)
             } else if (it->timer == 60)
                 it->vx = it->vy = 0;
         } else if (it->state == ITEM_MAGNETED || (player_power >= MAX_POWER && player.y < FX(PIV_LINE))) {
-            fx_sincosmul(&it->vx, &it->vy, player_angle_to(it->x, it->y), FX(8));
+            fx_dir8(&it->vx, &it->vy, player.x - it->x, player.y - it->y);
             it->state = ITEM_MAGNETED;
         } else {
             it->vx = 0;
@@ -288,6 +289,6 @@ void items_draw(void)
             it->indicator_hidden = 1;
             it->vm.color = 0xFFFFFFFF;
         }
-        anm_draw_2d(&it->vm);
+        anm_draw_fast(&it->vm);
     }
 }

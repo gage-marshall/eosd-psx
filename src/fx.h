@@ -18,7 +18,9 @@ u32 fx_ba(s32 rad);                 /* radians 16.16 to a binary angle */
 s32 fx_sin(u32 ba);                 /* 16.16, interpolated */
 s32 fx_cos(u32 ba);
 void fx_sincosmul(s32 *x, s32 *y, s32 rad, s32 m);  /* sincosmul: x = cos(rad) m, y = sin(rad) m */
-s32 fx_atan2(s32 y, s32 x);         /* radians 16.16, in (-pi, pi] */
+s32 fx_atan2(s32 y, s32 x);
+void fx_dir8_init(void);            /* builds fx_dir8's table */
+void fx_dir8(s32 *vx, s32 *vy, s32 dx, s32 dy);    /* (vx, vy) = 8 (dx, dy) / |(dx, dy)|; (0, 8) at 0 */         /* radians 16.16, in (-pi, pi] */
 s32 fx_reduce(s32 rad);             /* ReduceAngle: into [-pi, pi] the PC's way (16 tries at most) */
 s32 fx_reduce_add(s32 rad, s32 add);
 s32 fx_length(s32 x, s32 y);        /* sqrt(x^2 + y^2), for distances up to about 1000 pixels */
