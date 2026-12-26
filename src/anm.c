@@ -1041,3 +1041,36 @@ int anm_draw_2d_rotated(AnmVm *vm)
     emit(vm, 1, xy);
     return 0;
 }
+
+/* A sprite larger than its texture, repeating it (the spell card backgrounds: the converter packs one
+   tile, the texels' size, and keeps the sprite's size). The tiles start the scroll's fraction of a tile
+   up and left of the sprite's top left, and the caller's clip rectangle trims them to it. */
+void anm_draw_tiled(AnmVm *vm)
+{
+    static AnmVm t;
+    static AnmSprite ts;
+    AnmSprite *s = vm->sprite;
+    s32 tw, th, x0, y0, x1, y1, x, y;
+
+    if (!s || !(vm->flags & VM_VISIBLE) || !(vm->flags & VM_VISIBLE_OVR))
+        return;
+    ts = *s;
+    ts.pw = (s16)(s->w * 2);
+    ts.ph = (s16)(s->h * 2);
+    tw = fxmul(FX(ts.pw), vm->sx);
+    th = fxmul(FX(ts.ph), vm->sy);
+    if (tw <= 0 || th <= 0)
+        return;
+    x0 = vm->pos[0] - fxmul(vm->uvx, tw);
+    y0 = vm->pos[1] - fxmul(vm->uvy, th);
+    x1 = vm->pos[0] + fxmul(FX(s->pw), vm->sx);
+    y1 = vm->pos[1] + fxmul(FX(s->ph), vm->sy);
+    t = *vm;
+    t.sprite = &ts;
+    for (y = y0; y < y1; y += th)
+        for (x = x0; x < x1; x += tw) {
+            t.pos[0] = x;
+            t.pos[1] = y;
+            anm_draw_2d_rotated(&t);
+        }
+}

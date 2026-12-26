@@ -8,6 +8,7 @@
 #include "title.h"
 #include "player.h"
 #include "game.h"
+#include "note.h"
 
 void on_stack(void (*fn)(void), u32 *top);     /* scratch.s */
 
@@ -63,6 +64,7 @@ int main(void)
         if (playing) {
             on_scratch(game_update);            /* the frame's C on a stack in the scratchpad */
             canary_check("update");
+            note_flush();                       /* its messages, printed on the main stack */
             if (game_restart >= 0) {        /* loads run here, off the scratchpad stack */
                 game_init(game_restart);
                 game_restart = -1;

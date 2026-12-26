@@ -1,7 +1,7 @@
 /*
  * The player: a port of the decomp's Player.cpp (movement, focus, options, shots, the spawn and
  * invulnerability states). Positions are 16.16 PC pixels in the game region (384x448), as the PC.
- * Bombs are in bomb.c. Not yet: Marisa B's lasers.
+ * Bombs are in bomb.c.
  */
 #ifndef PLAYER_H
 #define PLAYER_H
@@ -79,6 +79,7 @@ typedef struct {
     u8 state;                   /* 0 free, 1 fired, 2 collided */
     u8 kind;
     s8 laser, spawn;
+    s32 ox;                     /* a laser's offset from its option */
 } PlayerBullet;
 
 #define BOMB_PROJECTILES    8

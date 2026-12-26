@@ -22,7 +22,8 @@ extern int full_power_index, point_items, lives_earned, spells_captured, extend_
 void gm_start(int diff);            /* a new game: rank and score as the PC's g_DifficultyInfo */
 void subrank_up(int amount);        /* IncreaseSubrank */
 void subrank_down(int amount);      /* DecreaseSubrank */
-void gm_frame(void);                /* the shown score's roll and the extends, once a frame */
+void gm_frame(void);
+extern s32 region_x, region_y;     /* the game region's top left on the PC's screen, 16.16: (32, 16) */                /* the shown score's roll and the extends, once a frame */
 #define add_score(n)    (game_score += (n))
 
 #endif

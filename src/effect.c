@@ -1,12 +1,13 @@
 /* Particles: EffectManager.cpp in fixed point. */
+#include "gm.h"
 #include "effect.h"
 #include "anm.h"
 #include "fx.h"
 
-#define REGION_X    FX(32)
-#define REGION_Y    FX(16)
+#define REGION_X    region_x    /* the game region's place: gm.c, moved by the screen shake */
+#define REGION_Y    region_y
 
-typedef struct {
+typedef struct Effect {
     AnmVm vm;
     EffectState s;
 } Effect;
@@ -44,13 +45,13 @@ void effects_init(void)
     effect_count = 0;
 }
 
-void effect_spawn(int id, s32 x, s32 y, int count, u32 tint)
+Effect *effect_spawn(int id, s32 x, s32 y, int count, u32 tint)
 {
     Effect *e = &effects[next_effect];
     int i;
 
     if (id < 0 || id >= 20 || count <= 0)
-        return;
+        return 0;
     for (i = 0; i < MAX_EFFECTS; i++) {
         if (++next_effect >= MAX_EFFECTS)
             next_effect = 0;
@@ -66,10 +67,76 @@ void effect_spawn(int id, s32 x, s32 y, int count, u32 tint)
             e->s.fading = 0;
             e->s.fade_timer = 0;
             if (--count == 0)
-                return;
+                return e;
         }
         e = next_effect ? e + 1 : &effects[0];
     }
+    return 0;                           /* full: the last ones are dropped */
+}
+
+/* Effect_BossOrbit: the light sits on a circle about the boss, perpendicular to the axis dir, and turns
+   about that axis. The PC rotates (axis x z) by a quaternion; seen from the front that is the unit
+   vector v = (ay, -ax) normalised, turned by the angle about the axis:
+       x = r (vx cos t - az vy sin t),  y = r (vy cos t + az vx sin t)
+   (its depth only moves it in z, which the playfield doesn't show). An axis along z leaves v zero, the
+   PC's bug included: that light stays on the boss. */
+Effect *effect_orbit(s32 x, s32 y, u32 tint, s32 *dir)
+{
+    Effect *e = effect_spawn(PARTICLE_BOSS_ORBIT, x, y, 1, tint);
+    s32 ax = dir[0] >> 8, ay = dir[1] >> 8, az = dir[2] >> 8;     /* 8.8, so the squares fit */
+    s32 len = (s32)fx_isqrt((u32)(ax * ax + ay * ay + az * az));
+    s32 l2;
+
+    if (!e)
+        return 0;
+    e->s.radius = 0;
+    e->s.angle = 0;
+    e->s.ox = x;
+    e->s.oy = y;
+    e->s.dx = e->s.dy = e->s.az = 0;
+    if (len == 0)
+        return e;
+    ax = (ax << 16) / len;              /* the axis, unit, 16.16 */
+    ay = (ay << 16) / len;
+    e->s.az = (az << 16) / len;
+    l2 = (s32)fx_isqrt((u32)((ax >> 8) * (ax >> 8) + (ay >> 8) * (ay >> 8)));    /* |(ay, -ax)|, 8.8 */
+    if (l2 > 0) {
+        e->s.dx = (ay >> 8 << 16) / l2;
+        e->s.dy = (-ax >> 8 << 16) / l2;
+    }
+    return e;
+}
+
+void effect_orbit_follow(Effect *e, s32 x, s32 y, s32 radius)
+{
+    e->s.ox = x;
+    e->s.oy = y;
+    if (e->s.radius < radius)
+        e->s.radius += 19661;           /* 0.3 */
+    e->s.angle += 42949673;             /* the PC's pi / 100 a frame, doubled by its quaternion */
+}
+
+void effect_fade(Effect *e)
+{
+    e->s.fading = 1;
+}
+
+/* where an orbiting light is this frame; 1 when its fade has finished */
+static int orbit(Effect *e)
+{
+    EffectState *s = &e->s;
+    s32 c = fx_cos(s->angle), sn = fx_sin(s->angle), f;
+
+    s->x = s->ox + fxmul(s->radius, fxmul(s->dx, c) - fxmul(fxmul(s->az, s->dy), sn));
+    s->y = s->oy + fxmul(s->radius, fxmul(s->dy, c) + fxmul(fxmul(s->az, s->dx), sn));
+    if (s->fading) {
+        if (++s->fade_timer >= 16)
+            return 1;
+        f = FX(1) - FX(s->fade_timer) / 16;     /* 1 - t / 16 */
+        e->vm.color = (e->vm.color & 0xFFFFFF) | (u32)(f * 255 >> 16) << 24;
+        e->vm.sx = e->vm.sy = FX(2) - f;
+    }
+    return 0;
 }
 
 /* the sprays' random burst: (rand(256) - 128) * num / den, slowing to a stop over `stop` frames */
@@ -129,7 +196,11 @@ void effects_update(void)
         case CB_ATTRACT_SLOW:
             attract(s, 240);
             break;
-        case CB_ORBIT:                  /* the boss's orbiting lights: with the boss */
+        case CB_ORBIT:                  /* the boss's orbiting lights: the boss moves them */
+            if (orbit(e)) {
+                s->used = 0;
+                continue;
+            }
             break;
         }
         if (!anm_run(&e->vm))

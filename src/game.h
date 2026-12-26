@@ -10,6 +10,8 @@ int game_load_stage(void);      /* the current stage's files, the player's total
 extern int game_restart;        /* a shot type to start again with (Select while paused), or -1 */
 extern int game_next_stage;     /* the stage ended: main loads the next with game_load_stage */
 extern int game_over;           /* no continue taken (or the last stage done): back to the title */
+void game_spell_bg(int on);
+void game_shake(int duration, int from, int to);     /* ScreenEffect_RegisterChain(SCREEN_EFFECT_SHAKE, ...) */     /* a spell card starts (1) or ends (0): its background */
 void game_update(void);
 void game_draw(void);
 void game_debug(void);          /* what's live, to the console: for test runs */

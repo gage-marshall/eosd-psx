@@ -46,6 +46,8 @@ typedef struct {
     u8 has_limits, rotate_anm, disable_stack, invisible, timeout_spell, hit_delay, boss_id;
     s8 item_drop;
     s8 death_particle, death_spark;
+    struct Effect *orbit[12];       /* the boss's orbiting lights (MAX_ENEMY_ORBIT_EFFECTS) */
+    s32 orbit_count, orbit_radius;
 } Enemy;
 
 extern Enemy enemies[MAX_ENEMIES];

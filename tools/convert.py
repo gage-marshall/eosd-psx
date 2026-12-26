@@ -47,6 +47,7 @@ Sprite sheets
 .bd layout: 'BKD1', u16 width, height, then u16 texels (15-bit, rows top to bottom).
 """
 import argparse
+import dataclasses
 import glob
 import math
 import os
@@ -356,6 +357,16 @@ def convert_sheet(path, name):
             out_spr.append((s, s.x // 2, s.y // 2, max(1, s.w // 2), max(1, s.h // 2), 0))
         return pack_spt(name, a, flags, out_spr, tw, th, None, None, table, blob), {'kind': 'render target'}
 
+    # A lone sprite larger than its texture repeats it (the PC's UVs wrap): the spell card backgrounds.
+    # Roll the texture so the sprite starts at its origin, pack one tile, and keep the sprite's full
+    # size: the runtime (anm_draw_tiled) repeats the tile, which is the texels' size, across it.
+    tiled = None
+    if len(sprites) == 1 and (sprites[0].x + sprites[0].w > a.width or sprites[0].y + sprites[0].h > a.height):
+        tiled = sprites[0]
+        a.rgb = np.roll(a.rgb, (-tiled.y, -tiled.x), (0, 1))
+        a.a = np.roll(a.a, (-tiled.y, -tiled.x), (0, 1))
+        sprites = [dataclasses.replace(tiled, x=0, y=0, w=min(tiled.w, a.width), h=min(tiled.h, a.height))]
+
     # cut each group out, halve it, stamp items
     stamps = STAMPS.get(name, {})
     parts = []
@@ -408,6 +419,9 @@ def convert_sheet(path, name):
         if s.w <= 0 or s.h <= 0:
             out_spr.append((m, (s, 0, 0, 0, 0)))
     out_spr = [e for _, e in sorted(out_spr, key=lambda e: e[0])]
+    if tiled is not None:
+        _, u, v, w, h = out_spr[0]
+        out_spr[0] = (dataclasses.replace(tiled, x=0, y=0), u, v, w, h)
 
     lev = levels(al)
     for npal in (1, 2, 3, 4, 6, 8):

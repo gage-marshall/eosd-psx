@@ -5,6 +5,8 @@
  */
 #include "enemy.h"
 #include "msg.h"
+#include "note.h"
+#include "game.h"
 #include "fx.h"
 #include "player.h"
 #include "rng.h"
@@ -14,8 +16,8 @@
 #include "item.h"
 #include "effect.h"
 
-#define REGION_X    FX(32)
-#define REGION_Y    FX(16)
+#define REGION_X    region_x    /* the game region's place: gm.c, moved by the screen shake */
+#define REGION_Y    region_y
 #define REGION_W    FX(384)
 #define REGION_H    FX(448)
 #define OFFSET_ENEMY 0x100
@@ -34,6 +36,24 @@ static Enemy *bosses[8];
 static int boss_present, spell_ticks, spell_capturing, spell_bomb_tick, random_spawn_index, random_table_index;
 static int spell_id, spell_seconds;
 static s32 spell_capture_score;
+
+/* g_OrbitEffectsColorWithTextureBlending: the orbiting lights' colours, by the script's number */
+static u32 orbit_colors[28] = {
+    0xff000000, 0xff303030, 0xff606060, 0xff500000, 0xff900000, 0xffff2020, 0xff400040,
+    0xff800080, 0xffff30ff, 0xff000050, 0xff000090, 0xff2020ff, 0xff203060, 0xff304090,
+    0xff3080ff, 0xff005000, 0xff009000, 0xff20ff20, 0xff206000, 0xff409010, 0xff80ff20,
+    0xff505000, 0xff909000, 0xffffff20, 0xff603000, 0xff904010, 0xfff08020, 0xffffffff,
+};
+
+static void reset_orbits(Enemy *e)     /* ResetOrbitEffects: they fade out */
+{
+    int i;
+
+    for (i = 0; i < e->orbit_count; i++)
+        if (e->orbit[i])
+            effect_fade(e->orbit[i]);
+    e->orbit_count = 0;
+}
 
 /* g_SpellcardScore (1.00 on): a card's capture score, by its number */
 static s32 spell_score(int id)
@@ -308,7 +328,7 @@ static void unhandled(int op)
 {
     if (op >= 0 && op < 160 && !warned[op]) {
         warned[op] = 1;
-        printf("ecl: opcode %d not yet\n", op);
+        note("ecl: opcode %d not yet\n", op, 0, 0);
     }
 }
 
@@ -642,6 +662,7 @@ restart:
             spell_capturing = 1;
             spell_id = S16(a, 1);
             spell_capture_score = spell_score(spell_id);
+            game_spell_bg(1);
             bullets_despawn(0);
             reset_rank(e);
             break;
@@ -656,6 +677,7 @@ restart:
                 }
                 spell_ticks = 0;
             }
+            game_spell_bg(0);
             break;
         case OP_ENEMY_CREATE:
             {
@@ -684,7 +706,13 @@ restart:
             if ((u32)I32(a, 0) < ENEMY_SLOTS)
                 anm_set_script(&e->vms[I32(a, 0)], I32(a, 1) + OFFSET_ENEMY);
             break;
-        case OP_ORBIT_EFFECT:           /* effects */
+        case OP_ORBIT_EFFECT:
+            if (e->orbit_count < 12 && (u32)I32(a, 0) < 28) {
+                e->orbit[e->orbit_count] = effect_orbit(e->pos[0], e->pos[1], orbit_colors[I32(a, 0)], &I32(a, 1));
+                e->orbit_radius = I32(a, 4);
+                e->orbit_count++;
+            }
+            break;
         case OP_EFFECT_SOUND:           /* sounds */
         case OP_DEBUG_WATCH:
         case OP_STD_UNPAUSE:            /* the stage background */
@@ -970,6 +998,8 @@ static void despawn(Enemy *e)
         e->interactable = 0;
     if (e->boss)
         boss_present = 0;
+    if (e->orbit_count)
+        reset_orbits(e);
 }
 
 static void life_callback(Enemy *e)
@@ -1153,8 +1183,10 @@ void enemies_update(void)
                     game_score += e->score;
                     e->occupied = 0;
                 boss:
-                    if (e->boss)
+                    if (e->boss) {
                         boss_present = 0;
+                        reset_orbits(e);
+                    }
                     /* fall through */
                 case 2:                         /* DropItemsOnly */
                     if (e->item_drop >= 0) {
@@ -1192,12 +1224,15 @@ void enemies_update(void)
             } else
                 e->vm.flags &= ~VM_COLOR_ADD;
         }
+        for (j = 0; j < e->orbit_count; j++)    /* UpdateOrbitEffects */
+            if (e->orbit[j])
+                effect_orbit_follow(e->orbit[j], e->pos[0], e->pos[1], e->orbit_radius);
         e->phase_timer++;
     }
     if (enemy_count > enemy_high_water) {
         enemy_high_water = enemy_count;
         if (enemy_high_water > MAX_ENEMIES * 3 / 4)
-            printf("enemy: %d at once\n", enemy_high_water);
+            note("enemy: %d at once\n", enemy_high_water, 0, 0);
     }
     if (spell_ticks)
         spell_ticks++;

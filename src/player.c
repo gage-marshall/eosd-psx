@@ -3,6 +3,7 @@
  * work as the PC, so the shot patterns and the feel match: HandlePlayerInputs, the state machine of
  * Player_OnUpdate, SpawnBullets and FireSingleBullet, UpdatePlayerBullets, the draws.
  */
+#include <stdio.h>
 #include "player.h"
 #include "msg.h"
 #include "input.h"
@@ -13,8 +14,8 @@
 #include "effect.h"
 #include "enemy.h"
 
-#define REGION_X    FX(32)      /* the game region's place on the PC's 640x480 screen */
-#define REGION_Y    FX(16)
+#define REGION_X    region_x    /* the game region's place: gm.c, moved by the screen shake */
+#define REGION_Y    region_y
 #define REGION_W    FX(384)
 #define REGION_H    FX(448)
 #define MOVE_X0     FX(8)       /* playerMovementArea: 8 and 16 in from the region's edges */
@@ -134,9 +135,13 @@ static int fire(Player *p, PlayerBullet *b, int idx, int timer)
     while (player_power >= lv->next_power)
         lv++;
     e = &lv->entries[idx];
-    if (e->kind == PB_LASER)
-        goto none;                          /* Marisa B's lasers: not yet */
-    if (timer % e->fire_rate != e->delay)
+    if (e->kind == PB_LASER) {              /* a laser fires when its last has run its time */
+        if (p->laser_timer[e->delay])
+            goto none;
+        p->laser_timer[e->delay] = e->fire_rate;
+        b->laser = (s8)e->delay;
+        b->ox = e->ox;
+    } else if (timer % e->fire_rate != e->delay)
         goto none;
     anm_set_script(&b->vm, e->script);
     if (e->spawn == 0) {
@@ -208,6 +213,14 @@ static void update_bullets(Player *p)
             }
         } else if (b->kind == PB_ACCELERATE && b->state == 1)
             b->vy -= 19661;                 /* 0.3 */
+        else if (b->kind == PB_LASER) {     /* from its option to the top of the field */
+            if (p->laser_timer[(int)b->laser] == 70 || p->laser_timer[(int)b->laser] == 1)
+                b->vm.interrupt = 1;        /* fade out */
+            b->x = p->option_x[b->spawn - 1] + b->ox;
+            b->y = p->option_y[b->spawn - 1] / 2;
+            b->vm.sy = b->y / 7;            /* the sprite is 14 tall */
+            b->sy = b->y * 2;
+        }
         b->vm.pos[0] = b->x += b->vx;
         b->vm.pos[1] = b->y += b->vy;
         if (b->kind != PB_LASER && b->vm.sprite) {
@@ -587,7 +600,10 @@ s32 player_damage_to_enemy(s32 x, s32 y, s32 w, s32 h, int *by_bomb)
         }
         if (b->kind == PB_ACCELERATE && b->lifetime % 6 == 0)
             effect_spawn(PARTICLE_SPARK_RED, b->x, b->y, 1, 0xFFFFFFFF);
-        if (b->kind != PB_LASER) {
+        if (b->kind == PB_LASER) {
+            if (++p->particle_timer % 8 == 0)
+                effect_spawn(PARTICLE_SPARK_RED, b->x, y, 1, 0xFFFFFFFF);
+        } else {
             if (b->state == 1) {
                 anm_set_script(&b->vm, b->vm.script_id + 32);   /* its hit animation */
                 effect_spawn(PARTICLE_SPARK_RED, b->x, b->y, 1, 0xFFFFFFFF);

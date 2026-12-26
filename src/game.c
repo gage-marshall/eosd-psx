@@ -21,6 +21,8 @@
 #include "effect.h"
 #include "gm.h"
 #include "msg.h"
+#include "rng.h"
+#include "note.h"
 #include "spu.h"
 #include "game.h"
 
@@ -34,6 +36,8 @@ static char *shot_names[4] = {"Reimu A", "Reimu B", "Marisa A", "Marisa B"};
 static int stage = 1, paused, code_pos, sound_ready, shot_type, continues_used;
 static int retry_state, retry_timer;     /* the continue menu: RETRY_*, or 0 when it is closed */
 static s32 stage_score;                 /* the stage clear's bonus, for its screen */
+static int shake_timer, shake_dur, shake_from, shake_to;
+static int clip_x = FIELD_X, clip_y = FIELD_Y, clip_w = FIELD_W, clip_h = FIELD_H;
 
 #define MAX_CONTINUE_CREDITS    3
 #define RETRY_OPENING   1
@@ -48,6 +52,70 @@ extern unsigned long chime_adpcm[];
 extern unsigned long chime_bytes;
 
 int game_restart = -1, game_next_stage, game_over;
+
+/* The spell card background (the decomp's Stage: spellcardState, spellcardTicks, spellcardBackground):
+   the stage's effN sheet, fading in over 60 frames from a card's start, until its end. */
+#define SCRIPT_SPELL_BG     0x2B3       /* ANM_SCRIPT_EFFECTS_SPELLCARD_BACKGROUND */
+static char *spell_bg_sheets[8] = {0, "eff01", "eff02", "eff03", "eff04", "eff05", "eff05", "eff04"};
+static AnmVm spell_bg;
+static int spell_bg_state, spell_bg_ticks;     /* 0 off, 1 fading in, 2 on */
+
+/* ScreenEffect_ShakeScreen: for its duration the PC moves the game's viewport, each axis at random left
+   as it is, its near edge moved in, or its far edge, by an amount going from `from` to `to`. Its
+   projection fits the scene to the smaller viewport, so what's in it moves by about half that; here
+   the region's origin moves by the half, and the clip rectangle follows the viewport. */
+void game_shake(int duration, int from, int to)
+{
+    shake_dur = duration;
+    shake_from = from;
+    shake_to = to;
+    shake_timer = 0;
+}
+
+static void shake_axis(s32 off, s32 *origin, s32 home, int *clip0, int *clip_len, int field0, int field_len)
+{
+    *origin = home;
+    *clip0 = field0;
+    *clip_len = field_len;
+    switch (rng_u32_range(3)) {
+    case 1:                             /* the near edge moves in */
+        *origin = home + off / 2;
+        *clip0 = field0 + (off >> 17);
+        *clip_len = field_len - (off >> 17);
+        break;
+    case 2:                             /* the far edge */
+        *origin = home - off / 2;
+        *clip_len = field_len - (off >> 17);
+        break;
+    }
+}
+
+static void shake_update(void)
+{
+    s32 off;
+
+    if (!shake_dur)
+        return;
+    if (++shake_timer >= shake_dur) {
+        shake_dur = 0;
+        region_x = FX(32);
+        region_y = FX(16);
+        clip_x = FIELD_X, clip_y = FIELD_Y, clip_w = FIELD_W, clip_h = FIELD_H;
+        return;
+    }
+    off = FX(shake_timer * (shake_to - shake_from)) / shake_dur + FX(shake_from);
+    shake_axis(off, &region_x, FX(32), &clip_x, &clip_w, FIELD_X, FIELD_W);
+    shake_axis(off, &region_y, FX(16), &clip_y, &clip_h, FIELD_Y, FIELD_H);
+}
+
+void game_spell_bg(int on)              /* from the spell card instructions */
+{
+    spell_bg_state = on ? 1 : 0;
+    spell_bg_ticks = 0;
+    if (on)
+        anm_set_script(&spell_bg, SCRIPT_SPELL_BG);
+    note(on ? "game: spell card starts at frame %d\n" : "game: spell card ends at frame %d\n", (s32)input_frame, 0, 0);
+}
 
 /* a stage's files, keeping the player's lives, bombs, power and score (the PC's next stage) */
 int game_load_stage(void)
@@ -76,6 +144,13 @@ int game_load_stage(void)
     }
     if (msg_load(stage))
         return -1;
+    spell_bg_state = 0;
+    shake_dur = 0;
+    region_x = FX(32);
+    region_y = FX(16);
+    clip_x = FIELD_X, clip_y = FIELD_Y, clip_w = FIELD_W, clip_h = FIELD_H;
+    if (anm_load(spell_bg_sheets[stage], SCRIPT_SPELL_BG))
+        printf("game: no spell card background\n");
     return 0;
 }
 
@@ -166,7 +241,7 @@ static void retry_update(void)
         if (retry_timer >= 30) {
             retry_state = 0;
             continues_used++;
-            printf("game: continue %d at frame %d\n", continues_used, (int)input_frame);
+            note("game: continue %d at frame %d\n", continues_used, (s32)input_frame, 0);
             game_score = gui_score = continues_used;
             next_increment = 0;
             player_lives = 2;
@@ -249,7 +324,7 @@ void game_update(void)
         player_out_of_lives = 0;
         retry_state = RETRY_OPENING;
         retry_timer = 0;
-        printf("game: out of lives at frame %d\n", (int)input_frame);
+        note("game: out of lives at frame %d\n", (s32)input_frame, 0, 0);
     }
     if (retry_state) {
         retry_update();
@@ -275,7 +350,7 @@ void game_update(void)
     if (msg_stage_end) {
         msg_stage_end = 0;
         stage++;
-        printf("game: stage %d ends at frame %d\n", stage - 1, (int)input_frame);
+        note("game: stage %d ends at frame %d\n", stage - 1, (s32)input_frame, 0);
         if (stage > 6)
             game_over = 1;              /* the ending comes later */
         else
@@ -283,11 +358,18 @@ void game_update(void)
         return;
     }
     gm_frame();                 /* GameManager's callback comes first */
+    shake_update();
+    if (spell_bg_state) {       /* the stage's, before the enemies' scripts */
+        if (spell_bg_ticks == 60)
+            spell_bg_state = 2;
+        spell_bg_ticks++;
+        anm_run(&spell_bg);
+    }
     msg_update();
     if (msg_stage_finished == 1) {
         stage_clear();
         msg_stage_finished = 2;
-        printf("game: stage %d clear at frame %d, bonus %d\n", stage, (int)input_frame, (int)stage_score);
+        note("game: stage %d clear at frame %d, bonus %d\n", stage, (s32)input_frame, stage_score);
     }
     /* the PC's order: player, enemies (and their scripts), bullets */
     PROF(0);
@@ -377,8 +459,11 @@ static void stat(int y, char *label, s32 n)
 
 void game_draw(void)
 {
-    rect(FIELD_X, FIELD_Y, FIELD_W, FIELD_H, RGB(24, 20, 48), 0);
-    clip_rect(FIELD_X, FIELD_Y, FIELD_W, FIELD_H);
+    rect(FIELD_X, FIELD_Y, FIELD_W, FIELD_H, RGB(0, 0, 0), BLEND_NONE);     /* outside the shaken viewport */
+    rect(clip_x, clip_y, clip_w, clip_h, RGB(24, 20, 48), 0);
+    clip_rect(clip_x, clip_y, clip_w, clip_h);
+    if (spell_bg_state)
+        anm_draw_tiled(&spell_bg);
     PROF(6);
     enemies_draw();
     PROF(7);

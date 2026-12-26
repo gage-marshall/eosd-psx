@@ -6,8 +6,8 @@
 #include "player.h"
 #include "bullet.h"
 
-#define REGION_X    FX(32)
-#define REGION_Y    FX(16)
+#define REGION_X    region_x    /* the game region's place: gm.c, moved by the screen shake */
+#define REGION_Y    region_y
 #define REGION_H    FX(448)
 #define SCRIPT_ITEMS        0x215   /* ANM_SCRIPT_ITEMS_START: etama3's scripts after the bullets' */
 #define SPRITE_ITEMS        0x200

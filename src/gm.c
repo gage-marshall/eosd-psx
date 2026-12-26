@@ -1,9 +1,11 @@
 /* The game's running totals: see gm.h. */
 #include "gm.h"
+#include "fx.h"
 #include "player.h"
 
 int difficulty = NORMAL, rank = 16, subrank, min_rank = 10, max_rank = 32;
 s32 game_score, gui_score, next_increment;
+s32 region_x = FX(32), region_y = FX(16);
 int full_power_index, point_items, lives_earned, spells_captured;
 int extend_flash;                   /* frames left of the extend's notice (the HUD shows it) */
 

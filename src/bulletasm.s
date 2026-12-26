@@ -143,7 +143,7 @@ m_out:
 /*
  * int bullets_pack_s(Bullet **list, int n, PackCtx *c)
  * c: p, the next free word (room enough for the lot); last, the last tag written; page, the list's
- * texture page bits. A fired bullet, opaque, normal blend, centred, with a sprite: unturned and
+ * texture page bits; rx, ry, the game region's place (16.16) plus half a pixel, for rounding. A fired bullet, opaque, normal blend, centred, with a sprite: unturned and
  * unscaled, a rectangle (a page node first if its page is not the list's); otherwise a quad from its
  * kept corners, if they are its turn, scale and sprite's. Each its own node, tagged to the next word.
  * Returns how many it wrote, stopping at the first it cannot.
@@ -202,11 +202,11 @@ p_loop:
 p_rect:
 	lh	t6, S_PW(t2)
 	lh	t7, S_PH(t2)
-	lui	t0, 0x20		/* + the region, + the rounding half */
-	ori	t0, t0, 0x8000
+	lw	t0, 12(a2)		/* + the region, + the rounding half (c->rx, c->ry) */
+	nop
 	addu	t3, t3, t0
-	lui	t0, 0x10
-	ori	t0, t0, 0x8000
+	lw	t0, 16(a2)
+	nop
 	addu	t5, t5, t0
 	sll	t6, t6, 15
 	sll	t7, t7, 15
@@ -247,11 +247,11 @@ p_quad:
 	nop
 	bne	t1, t2, p_out
 	lw	t5, B_Y(v1)
-	lui	t0, 0x20		/* centre: the nearest PC pixel, in 16ths of a PSX one, + 8 */
-	ori	t0, t0, 0x8000
+	lw	t0, 12(a2)		/* centre: the nearest PC pixel, in 16ths of a PSX one, + 8 */
+	nop
 	addu	t3, t3, t0
-	lui	t0, 0x10
-	ori	t0, t0, 0x8000
+	lw	t0, 16(a2)
+	nop
 	addu	t5, t5, t0
 	sra	t3, t3, 16
 	sra	t5, t5, 16

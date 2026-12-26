@@ -11,13 +11,13 @@
 #define RND(v)  (((v) + 0x8000) >> 16)              /* 16.16 to the nearest whole, as anm.c */
 
 
-#define REGION_X    FX(32)
-#define REGION_Y    FX(16)
+#define REGION_X    region_x    /* the game region's place: gm.c, moved by the screen shake */
+#define REGION_Y    region_y
 #define REGION_W    FX(384)
 #define REGION_H    FX(448)
 
 typedef struct { s32 hx0, hy0, hx1, hy1, done; } MoveCtx;
-typedef struct { u32 *p, *last, page; } PackCtx;
+typedef struct { u32 *p, *last, page; s32 rx, ry; } PackCtx;
 Bullet *bullets_move_s(Bullet *b, Bullet *end, MoveCtx *m);        /* bulletasm.s */
 int bullets_pack_s(Bullet **list, int n, PackCtx *c);
 
@@ -69,7 +69,7 @@ int bullets_asm_check(void)
             printf("bulletasm.s: offset %d is %d, written for %d\n", i, have[i], want[i]);
             return -1;
         }
-    if (OFS(Bullet, vm) != 0 || EX_MOVES != 0xDF1 || REGION_X != FX(32) || REGION_Y != FX(16) ||
+    if (OFS(Bullet, vm) != 0 || EX_MOVES != 0xDF1 ||
         REGION_W != FX(384) || REGION_H != FX(448)) {
         printf("bulletasm.s: written for another layout\n");
         return -1;
@@ -905,6 +905,8 @@ void bullets_draw(void)
                 pc.p = bp;
                 pc.last = blast;
                 pc.page = anm_page;
+                pc.rx = REGION_X + 0x8000;
+                pc.ry = REGION_Y + 0x8000;
                 npk = bullets_pack_s(&layers[pass][i], layer_n[pass] - i, &pc);
                 bp = pc.p;
                 blast = pc.last;

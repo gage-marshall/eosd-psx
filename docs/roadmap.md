@@ -177,6 +177,16 @@ Each phase ends with something that runs on the SCPH-5501 and a screenshot taken
   2 loading after it, a continue, and No. The stage clear and continue menu are drawn in the SDK's text
   until the HUD's sprites come; the continue menu's darkening lands under the sprites. Shot types
   change with Select while paused (Select alone now skips dialogue).
+- **Stage 1's visuals, done:** Marisa B's lasers (from her options to the top, fading on their timer);
+  the boss's orbiting lights (Effect_BossOrbit as a 2D rotation about the tilted axis; Rumia's are
+  black and greys, so all but invisible, as on the PC); the spell card background (one tile of effN,
+  repeated and scrolled by `anm_draw_tiled`, the converter rolling a lone over-size sprite's texture to
+  one tile); the screen shake (the PC moves the game's viewport: here the region's origin moves by half
+  that and the clip follows; the bullet packer takes the origin from its context, checked pixel for
+  pixel).
+- **Never call printf from the frame's code:** it runs on the scratchpad stack, and the BIOS printf deep
+  in a script ran it into the expansion port (a crash, sp 0x1F7FFFD8). `note()` queues a message and
+  the main loop prints it.
 - **Performance, done (measured on Lunatic, invincible, the whole stage):** TV frames lost to slowdown
   went from 569 to 82, nearly all of those in a bomb during Rumia's fight; the worst frame from 719 lines
   of CPU to 277. What did it, biggest first:

@@ -3,15 +3,17 @@
  * player's damage regions (which hurt enemies, in player_damage_to_enemy) and cancel regions (which
  * turn enemy bullets into star items, in the graze and collision checks), and keeps the player
  * invulnerable; its Draw darkens the playfield and draws the bomb's sprites.
- * Not yet: the bomb's name and portrait (the HUD), its sounds, the screen shake.
+ * Not yet: the bomb's name and portrait (the HUD), its sounds.
  */
+#include "game.h"
+#include "gm.h"
 #include "player.h"
 #include "fx.h"
 #include "item.h"
 #include "effect.h"
 
-#define REGION_X    FX(32)
-#define REGION_Y    FX(16)
+#define REGION_X    region_x    /* the game region's place: gm.c, moved by the screen shake */
+#define REGION_Y    region_y
 #define REGION_W    FX(384)
 #define REGION_H    FX(448)
 
@@ -114,6 +116,7 @@ static void reimu_a(Player *p)              /* Fantasy Seal */
                 p->damage[i].w = p->damage[i].h = FX(256);
                 p->damage[i].damage = 200;
                 p->cancel[i].w = p->cancel[i].h = FX(256);
+                game_shake(16, 8, 0);
             }
         } else if (++b->state[i] >= 30)
             b->state[i] = 0;
@@ -138,7 +141,10 @@ static void reimu_b(Player *p)              /* Evil-Sealing Circle */
         b->y[0] = b->y[2] = REGION_H / 2;
         b->x[1] = b->x[3] = REGION_W / 2;   /* and the two rows */
         b->y[1] = b->y[3] = p->y;
+        game_shake(60, 2, 6);
     } else {
+        if (b->timer == 60)
+            game_shake(80, 20, 0);
         p->cancel[0].w = p->cancel[2].w = FX(62);
         p->cancel[0].h = p->cancel[2].h = REGION_H;
         p->cancel[1].w = p->cancel[3].w = REGION_W;
@@ -169,6 +175,7 @@ static void marisa_a(Player *p)             /* Stardust Reverie */
             b->y[i] = p->y;
             fx_sincosmul(&b->vx[i], &b->vy[i], i * FX_2PI / 8, FX(2));
         }
+        game_shake(120, 4, 1);
     } else
         for (i = 0; i < 8; i++) {
             b->x[i] += b->vx[i];
@@ -196,6 +203,10 @@ static void marisa_b(Player *p)             /* Master Spark */
         }
         p->bomb_slow = 1;
     } else {
+        if (b->timer == 60)
+            game_shake(60, 1, 7);
+        else if (b->timer == 120)
+            game_shake(200, 24, 0);
         if (b->timer % 4) {
             set_region(&p->cancel[0], REGION_W / 2, p->y / 2, REGION_W, p->y, 0);
             set_region(&p->damage[0], REGION_W / 2, p->y / 2, REGION_W, p->y, 12);
