@@ -426,6 +426,41 @@ static s32 mulfrac(s32 a, s32 f)
     return hi * f + (s32)((lo * (u32)f) >> 16);
 }
 
+/* anm_run's frame for the common idle case, exactly: nothing due, no interrupt, no scale or move to
+   interpolate, and a fade (if any) that changes alpha alone (the other channels, equal at both ends,
+   come out unchanged from anm_run's per-channel sum). Returns 0 when it doesn't apply, for anm_run. */
+int anm_run_quick(AnmVm *vm)
+{
+    u8 *ins = vm->ip;
+    s32 f;
+    int c0, c;
+
+    if (!ins || vm->interrupt || INS_TIME(ins) <= vm->time || vm->dscale > 0 || vm->dpos)
+        return 0;
+    if (vm->dcolor > 0 && (vm->color0 ^ vm->color1) & 0x00FFFFFF)
+        return 0;
+    vm->rot[0] += vm->rotvel[0];
+    vm->rot[1] += vm->rotvel[1];
+    vm->rot[2] += vm->rotvel[2];
+    vm->sy += vm->sfy;
+    vm->sx += vm->sfx;
+    if (vm->dcolor > 0) {
+        vm->tcolor++;
+        f = vm->tcolor >= vm->dcolor ? 65536 : (vm->tcolor << 16) / vm->dcolor;
+        c0 = (int)(vm->color0 >> 24);
+        c = c0 + ((((int)(vm->color1 >> 24) - c0) * f) >> 16);
+        if (c < 0)
+            c = 0;
+        if (c > 255)
+            c = 255;
+        vm->color = (vm->color0 & 0x00FFFFFF) | (u32)c << 24;
+        if (vm->tcolor >= vm->dcolor)
+            vm->dcolor = 0;
+    }
+    vm->time++;
+    return 1;
+}
+
 int anm_run(AnmVm *vm)
 {
     u8 *ins, *next;

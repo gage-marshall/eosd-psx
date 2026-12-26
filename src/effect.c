@@ -203,7 +203,7 @@ void effects_update(void)
             }
             break;
         }
-        if (!anm_run(&e->vm))
+        if (!anm_run_quick(&e->vm) && !anm_run(&e->vm))
             s->used = 0;
         s->timer++;
     }
@@ -245,9 +245,13 @@ static int draw_quick(AnmVm *vm)
     y0 = RND(top) >> 1;
     x1 = RND(left + w2) >> 1;
     y1 = RND(top + h2) >> 1;
-    r = ((c >> 16 & 255) * a * 257) >> 17;
-    g = ((c >> 8 & 255) * a * 257) >> 17;
-    b = ((c & 255) * a * 257) >> 17;
+    if ((c & 0x00FFFFFF) == 0x00FFFFFF)
+        r = g = b = (a * 65535) >> 17;              /* 255 * 257: the same sum, once */
+    else {
+        r = ((c >> 16 & 255) * a * 257) >> 17;
+        g = ((c >> 8 & 255) * a * 257) >> 17;
+        b = ((c & 255) * a * 257) >> 17;
+    }
     page = s->tpage | 1 << 5;
     u0 = s->u, v0 = s->v, u1 = s->u + s->w, v1 = s->v + s->h;
     if (u1 > 255)
