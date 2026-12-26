@@ -40,6 +40,7 @@
 
 static int stage = 1, paused, code_pos, shot_type, continues_used;
 int game_completed;                 /* the last stage cleared: the score table's (C) */
+int game_practice, game_practice_stage;     /* Practice Start: one stage (0-based), then the results */
 s32 game_lost;                      /* TV frames lost to slowdown this game (main counts them) */
 static int retry_state;                  /* the continue menu is open */
 static s32 stage_score;                 /* the stage clear's bonus, for its screen */
@@ -174,7 +175,7 @@ int game_init(int shot)
 {
     gm_start(game_difficulty);
     shot_type = shot;
-    stage = 1;
+    stage = game_practice ? game_practice_stage + 1 : 1;
     continues_used = 0;
     game_completed = 0;
     game_lost = 0;
@@ -182,6 +183,16 @@ int game_init(int shot)
     player_lives = cfg_lives;
     player_bombs = cfg_bombs;
     player_power = 0;
+    if (game_practice) {                /* GameManager_AddedCallback: the defaults, and power for the stage */
+        player_lives = 2;               /* DEFAULT_LIFE_COUNT */
+        player_bombs = 3;               /* DEFAULT_BOMB_COUNT */
+        player_power = stage == 1 ? 0 : stage == 2 ? MAX_POWER / 2 : MAX_POWER;
+        hud_high_score = (s32)save.practice[shot][stage - 1][difficulty];
+    } else {                            /* GetHighScore: the table's best, at least 1,000,000 */
+        hud_high_score = (s32)save.scores[shot][difficulty][0].score;
+        if (hud_high_score < 1000000)
+            hud_high_score = 1000000;
+    }
     return game_load_stage();
 }
 
@@ -211,7 +222,7 @@ static void retry_update(void)
 {
     int r;
 
-    if (continues_used >= MAX_CONTINUE_CREDITS || difficulty >= EXTRA) {
+    if (game_practice || continues_used >= MAX_CONTINUE_CREDITS || difficulty >= EXTRA) {
         retry_state = 0;
         gui_score = game_score;
         game_over = GAME_RESULTS;
@@ -343,6 +354,11 @@ void game_update(void)
         player_power = 128;
     if (msg_stage_end) {
         msg_stage_end = 0;
+        if (game_practice) {            /* MSG_OPCODE_STAGE_END in practice: straight to the results */
+            gui_score = game_score;
+            game_over = GAME_RESULTS;
+            return;
+        }
         stage++;
         note("game: stage %d ends at frame %d\n", stage - 1, (s32)input_frame, 0);
         if (difficulty < EXTRA) {       /* Clrd, as GameManager's stage end */

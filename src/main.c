@@ -90,6 +90,8 @@ int main(void)
             }
         } else if (title_update() == TITLE_START) {
             game_difficulty = title_difficulty;
+            game_practice = title_practice;
+            game_practice_stage = title_stage;
             playing = !game_init(title_shot);
             loaded = 1;
         }

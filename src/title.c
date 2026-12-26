@@ -14,6 +14,7 @@
 #include "musicroom.h"
 #include "save.h"
 #include "result.h"
+#include "hud.h"
 
 #define VMS             96      /* the title's 80, then select01-05 and slpl's 16 */
 #define TITLE_VMS       80      /* MENU_VMS_TITLE_COUNT: title01-04's 27 + 4 + 3 + 46 scripts */
@@ -28,7 +29,7 @@
 #define COLOR_INACTIVE  0x80300000      /* COLOR_START_MENU_ITEM_INACTIVE */
 
 enum { STATE_INIT, STATE_TITLE, STATE_MAIN, STATE_LEAVING, STATE_DIFF_INIT, STATE_DIFF, STATE_CHAR,
-       STATE_CHAR_EXIT, STATE_SHOT, STATE_OPTIONS, STATE_ROOM_WAIT, STATE_ROOM };
+       STATE_CHAR_EXIT, STATE_SHOT, STATE_OPTIONS, STATE_ROOM_WAIT, STATE_ROOM, STATE_PRACTICE };
 enum { OPT_LIVES, OPT_BOMBS, OPT_COLOR, OPT_MUSIC, OPT_SOUND, OPT_WINDOW, OPT_DEFAULT, OPT_KEYS, OPT_EXIT,
        OPTS };                     /* OptionsChoices */
 #define VMS_SCREEN_MODE 72          /* MENU_VMS_SCREEN_MODE: Mode, Default, Key Config; window and music choices */
@@ -46,6 +47,8 @@ static struct {
 
 static int room;                /* STATE_ROOM's: the music room (ITEM_MUSIC) or the results (ITEM_RESULTS) */
 static int room_from_game;
+int title_practice, title_stage;    /* Practice Start, and its stage (0-based) */
+static int practice_cursor;         /* menuCursorBackup */
 static int extra_unlocked;      /* from the save data, once there is one */
 static int last_difficulty = NORMAL, character, shot;      /* cfg.lastSelectedDifficulty, the GameManager's */
 int title_difficulty = NORMAL, title_shot;                  /* the game chosen, once title_update says so */
@@ -90,7 +93,7 @@ static int load_select(void)            /* LoadDiffCharSelect */
 
     anm_unload_all();
     m.loaded = 0;
-    if (anm_load_backdrop("select00") || anm_load("select01", 0x150) || anm_load("select02", 0x153) ||
+    if (anm_load_backdrop("select00") || anm_load("ascii", 0) || anm_load("select01", 0x150) || anm_load("select02", 0x153) ||
         anm_load("select05", 0x155) || anm_load("slpl00a", 0x156) || anm_load("slpl00b", 0x157) ||
         anm_load("slpl01a", 0x158) || anm_load("slpl01b", 0x159) || anm_load("select03", 0x15A) ||
         anm_load("select04", 0x15C))
@@ -224,7 +227,8 @@ static void update_main_menu(void)      /* MainMenu::OnUpdateMainMenu */
         sound_play(m.cursor == ITEM_QUIT ? SOUND_MENU_CANCEL : SOUND_MENU_SELECT);
         for (i = 0; i < VMS; i++)
             m.vms[i].interrupt = 4;
-        m.state = m.cursor == ITEM_START ? STATE_DIFF_INIT : STATE_LEAVING;
+        m.state = m.cursor == ITEM_START || m.cursor == ITEM_PRACTICE ? STATE_DIFF_INIT : STATE_LEAVING;
+        title_practice = m.cursor == ITEM_PRACTICE;
         if (m.cursor == ITEM_MUSIC || m.cursor == ITEM_RESULTS) {   /* the exit plays, then the room */
             m.state = STATE_ROOM_WAIT;
             room = m.cursor;
@@ -473,6 +477,72 @@ static void update_character(void)      /* STATE_CHARACTER_SELECT */
     }
 }
 
+/* the stages Practice Start offers: those cleared with this shot type at this difficulty, but on Easy
+   (which ends after stage 5) at most five */
+static int practice_stages(void)
+{
+    int n = save.cleared[title_shot][title_difficulty];
+
+    if (n > 6)
+        n = 6;
+    if (title_difficulty == EASY && n == 6)
+        n = 5;
+    return n;
+}
+
+static int update_practice(void)        /* STATE_PRACTICE_STAGE_SELECT: 1 once the stage is chosen */
+{
+    int n = practice_stages();
+
+    if (n)
+        move_cursor(n);
+    if (m.timer < 30)
+        return 0;
+    if (input_pressed & BTN_RETURNMENU) {
+        m.state = STATE_SHOT;
+        m.timer = 0;
+        interrupt_all(13);
+        m.vms[VMS_DIFFICULTY + title_difficulty].interrupt = 0;
+        quiet_pairs(VMS_CHARACTER, 2, character);
+        quiet_pairs(VMS_SHOT, 2, character);
+        m.cursor = shot;
+        sound_play(SOUND_MENU_SELECT);
+        return 0;
+    }
+    if (input_pressed & BTN_SELECTMENU) {
+        if (!n) {                       /* nothing cleared yet: nothing to practise */
+            sound_play(SOUND_MENU_CANCEL);
+            return 0;
+        }
+        title_stage = practice_cursor = m.cursor;
+        sound_play(SOUND_MENU_SELECT);
+        m.fade_out = m.fade_timer = 0;
+        m.timer = 0;
+        m.cursor = ITEM_PRACTICE;
+        m.state = STATE_INIT;
+        return 1;
+    }
+    return 0;
+}
+
+static void draw_practice(void)         /* OnDrawDefault: "STAGE %d  %.9d" for each stage offered */
+{
+    static char s[] = "STAGE 1  000000000";
+    u32 a = m.timer < 30 ? (u32)(255 * m.timer / 30) : 255;
+    s32 v;
+    int i, d, n = practice_stages();
+
+    for (i = 0; i < n; i++) {
+        s[6] = (char)('1' + i);
+        v = (s32)save.practice[title_shot][i][title_difficulty];
+        for (d = 17; d >= 9; d--) {
+            s[d] = (char)('0' + v % 10);
+            v /= 10;
+        }
+        hud_print(320, 200 + 24 * i, s, i == m.cursor ? a << 24 | 0xC0F0F0 : (a >> 1) << 24 | 0x80C0C0);
+    }
+}
+
 static int update_shot(void)            /* STATE_SHOT_SELECT: 1 once the game is chosen */
 {
     AnmVm *vm;
@@ -509,6 +579,16 @@ static int update_shot(void)            /* STATE_SHOT_SELECT: 1 once the game is
     if (input_pressed & BTN_SELECTMENU) {
         shot = m.cursor;
         title_shot = character * 2 + shot;
+        if (title_practice) {           /* on to the stage select */
+            m.state = STATE_PRACTICE;
+            m.timer = 0;
+            interrupt_all(19);
+            m.vms[VMS_DIFFICULTY + title_difficulty].interrupt = 0;
+            quiet_pairs(VMS_CHARACTER, 2, character);
+            quiet_pairs(VMS_SHOT, 2, character);    /* sic: the PC compares the shot types with the character */
+            m.cursor = practice_cursor < practice_stages() ? practice_cursor : 0;
+            return 0;
+        }
         sound_play(SOUND_MENU_SELECT);
         m.fade_out = m.fade_timer = 0;
         m.timer = 0;
@@ -583,11 +663,17 @@ int title_update(void)
                 save_write();           /* the names and records */
             m.state = STATE_INIT;
             m.timer = 0;
-            m.cursor = room;
+            m.cursor = room_from_game && title_practice ? ITEM_PRACTICE : room;
         }
         return -1;
     case STATE_CHAR:
         update_character();
+        break;
+    case STATE_PRACTICE:
+        if (update_practice()) {
+            m.loaded = 0;
+            return TITLE_START;
+        }
         break;
     case STATE_SHOT:
         if (update_shot()) {
@@ -652,4 +738,6 @@ void title_draw(void)                   /* MainMenu_OnDraw */
         vm->pos[1] = y;
         vm->pos[2] = z;
     }
+    if (m.state == STATE_PRACTICE)
+        draw_practice();
 }

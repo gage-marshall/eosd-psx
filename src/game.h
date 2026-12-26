@@ -14,6 +14,7 @@ extern int game_over;           /* GAME_QUIT: back to the title; GAME_RESULTS: t
 #define GAME_QUIT       1
 #define GAME_RESULTS    2
 extern int game_completed;      /* the last stage was cleared */
+extern int game_practice, game_practice_stage;     /* Practice Start: one stage (0-based); set before game_init */
 extern s32 game_lost;           /* TV frames lost to slowdown, this game */
 int game_shot(void);            /* REIMU_A..MARISA_B */
 int game_stage(void);           /* the stage reached */

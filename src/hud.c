@@ -59,7 +59,7 @@ static int bar_state, ui_alpha, panel_timer, panel_force, boss_now;
 static s32 bar_display;     /* 16.16, 0..1 */
 static int rows[5];         /* redraw frames left: lives, bombs, power, graze, points */
 static int last[5];
-static s32 high_score;
+s32 hud_high_score;
 
 int hud_boss_lives, hud_spell_seconds;
 s32 hud_boss_bar;           /* the boss's life, 16.16 of its maximum */
@@ -85,8 +85,6 @@ int hud_load(void)
     }
     panel_timer = 0;
     panel_force = 2;
-    if (high_score < 100000)
-        high_score = 100000;    /* the PC's, with no score file */
     return 0;
 }
 
@@ -201,8 +199,8 @@ void hud_update(int boss_present)
             if (++p->timer > 60)
                 p->used = 0;
         }
-    if (high_score < gui_score)
-        high_score = gui_score;
+    if (hud_high_score < gui_score)
+        hud_high_score = gui_score;
     panel_timer++;
 }
 
@@ -411,7 +409,7 @@ void hud_draw_panel(void)
     }
     digits(s, gui_score, 9);
     print(AT(496), AT(82), s, COLOR_WHITE, FX(1));
-    digits(s, high_score > gui_score ? high_score : gui_score, 9);
+    digits(s, hud_high_score > gui_score ? hud_high_score : gui_score, 9);
     print(AT(496), AT(58), s, COLOR_WHITE, FX(1));
     if (rows[3]) {
         digits(s, player_graze, 1);

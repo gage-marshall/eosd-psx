@@ -17,6 +17,7 @@ void hud_spell_bonus(s32 n);        /* ShowSpellcardBonus */
 
 void hud_draw_stage_clear(int stage, int graze, int power, int points, int lives, int bombs, int diff, s32 total);
 void hud_line(char *s, char *label, s32 n, int width);
+extern s32 hud_high_score;      /* the panel's High Score: set by game_init from the save */
 void hud_print(int x, int y, char *s, u32 color);
 void hud_print_fx(s32 x, s32 y, char *s, u32 color, s32 scale);     /* 16.16 position and scale */  /* the ascii font, at the PC's screen coordinates */
 

@@ -262,7 +262,7 @@ static int move_h(int len)              /* MoveResultCursorHorizontally */
 
 int result_open(int from_game)
 {
-    int i, got;
+    int i, k, got;
 
     anm_unload_all();
     if (anm_load_backdrop("result") || anm_load("ascii", 0) || anm_load("result00", RESULT00)
@@ -288,6 +288,12 @@ int result_open(int from_game)
     last_state = R_SCORES;
     character = spell_page = -1;
     state = from_game ? R_NAME : R_INIT;
+    if (from_game && game_practice) {   /* the state EXIT: the stage's practice best, then the menu */
+        k = game_stage() - 1;
+        if (save.practice[game_shot()][k][difficulty] < (u32)game_score)
+            save.practice[game_shot()][k][difficulty] = (u32)game_score;
+        state = R_EXIT;
+    }
     return 0;
 }
 
