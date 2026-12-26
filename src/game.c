@@ -164,9 +164,11 @@ int game_load_stage(void)
     return 0;
 }
 
+int game_difficulty = NORMAL;       /* the difficulty select's, kept for restarts */
+
 int game_init(int shot)
 {
-    gm_start(NORMAL);
+    gm_start(game_difficulty);
     shot_type = shot;
     stage = 1;
     continues_used = 0;

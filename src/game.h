@@ -5,6 +5,7 @@
 #ifndef GAME_H
 #define GAME_H
 
+extern int game_difficulty;     /* EASY..LUNATIC: what game_init starts at */
 int game_init(int shot);        /* a new game, REIMU_A..MARISA_B, from stage 1: 0, or -1 */
 int game_load_stage(void);      /* the current stage's files, the player's totals kept: 0, or -1 */
 extern int game_restart;        /* a shot type to start again with (Select while paused), or -1 */

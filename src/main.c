@@ -79,8 +79,10 @@ int main(void)
                 playing = 0;
                 title_return();
             }
-        } else if (title_update() == TITLE_START)
-            playing = !game_init(REIMU_A);
+        } else if (title_update() == TITLE_START) {
+            game_difficulty = title_difficulty;
+            playing = !game_init(title_shot);
+        }
         sound_flush();                          /* the frame's sounds start together (PlaySounds) */
         music_update();
         if (playing)

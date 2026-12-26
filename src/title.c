@@ -1,22 +1,30 @@
 /*
- * The title screen and the main menu: the decomp's MainMenu (MainMenu.cpp), states TITLE_SCREEN_INIT,
- * TITLE_SCREEN and MAIN_MENU. Choosing an item plays the menu's exit and comes back to the title, until
- * the screens behind it are ported.
+ * The title screen, the main menu and the selects before a game: the decomp's MainMenu (MainMenu.cpp),
+ * states TITLE_SCREEN_INIT, TITLE_SCREEN, MAIN_MENU, DIFFICULTY_SELECT(_INIT), CHARACTER_SELECT(_EXIT) and
+ * SHOT_SELECT. Start Game goes through the selects to a game; the other items play the menu's exit and
+ * come back to the title, until the screens behind them are ported.
  */
 #include "sound.h"
 #include "title.h"
 #include "anm.h"
 #include "input.h"
 #include "music.h"
+#include "gm.h"
 
-#define VMS             80      /* MENU_VMS_TITLE_COUNT: title01-04's 27 + 4 + 3 + 46 scripts */
+#define VMS             96      /* the title's 80, then select01-05 and slpl's 16 */
+#define TITLE_VMS       80      /* MENU_VMS_TITLE_COUNT: title01-04's 27 + 4 + 3 + 46 scripts */
 #define SCRIPT_START    0x100   /* ANM_SCRIPT_TITLE01_START */
+#define SELECT_START    0x150   /* ANM_SCRIPT_SELECT01_START (1.02): vms 80.. */
+#define VMS_DIFFICULTY  81      /* MENU_VMS_DIFFICULTY_SELECT: Easy .. Lunatic, Extra */
+#define VMS_CHARACTER   86      /* MENU_VMS_CHARACTER_SELECT: two each */
+#define VMS_SHOT        92      /* MENU_VMS_SHOTTYPE_SELECT: two each */
 
 #define COLOR_BLACK     0xFF000000
 #define COLOR_RED       0xFFFF0000
 #define COLOR_INACTIVE  0x80300000      /* COLOR_START_MENU_ITEM_INACTIVE */
 
-enum { STATE_INIT, STATE_TITLE, STATE_MAIN, STATE_LEAVING };
+enum { STATE_INIT, STATE_TITLE, STATE_MAIN, STATE_LEAVING, STATE_DIFF_INIT, STATE_DIFF, STATE_CHAR,
+       STATE_CHAR_EXIT, STATE_SHOT };
 enum { ITEM_START, ITEM_EXTRA, ITEM_PRACTICE, ITEM_REPLAY, ITEM_RESULTS, ITEM_MUSIC, ITEM_OPTION, ITEM_QUIT,
        ITEMS };
 
@@ -28,6 +36,8 @@ static struct {
 } m;
 
 static int extra_unlocked;      /* from the save data, once there is one */
+static int last_difficulty = NORMAL, character, shot;      /* cfg.lastSelectedDifficulty, the GameManager's */
+int title_difficulty = NORMAL, title_shot;                  /* the game chosen, once title_update says so */
 
 static void fade_out(int duration, u32 low, u32 high)      /* MENU_FADE_OUT */
 {
@@ -50,13 +60,61 @@ static int load_title(void)     /* LoadTitleAnm */
         if (music_track != 1)
             music_play(1);              /* the title's song, th06_01 */
     }
-    for (i = 0; i < VMS; i++) {
+    for (i = 0; i < TITLE_VMS; i++) {
         anm_set_script(&m.vms[i], SCRIPT_START + i);
         m.vms[i].flags &= ~VM_VISIBLE;
         m.vms[i].base_sprite_id = m.vms[i].sprite_id;
         m.vms[i].flags |= VM_NO_ZWRITE;
     }
+    for (; i < VMS; i++) {              /* the select sheets are gone: their VMs too */
+        m.vms[i].ip = 0;
+        m.vms[i].flags = 0;
+    }
     return 0;
+}
+
+static int load_select(void)            /* LoadDiffCharSelect */
+{
+    int i;
+
+    anm_unload_all();
+    m.loaded = 0;
+    if (anm_load_backdrop("select00") || anm_load("select01", 0x150) || anm_load("select02", 0x153) ||
+        anm_load("select05", 0x155) || anm_load("slpl00a", 0x156) || anm_load("slpl00b", 0x157) ||
+        anm_load("slpl01a", 0x158) || anm_load("slpl01b", 0x159) || anm_load("select03", 0x15A) ||
+        anm_load("select04", 0x15C))
+        return -1;
+    for (i = 0; i < TITLE_VMS; i++) {   /* the title's sheets are gone */
+        m.vms[i].ip = 0;
+        m.vms[i].flags = 0;
+    }
+    for (; i < VMS; i++) {
+        anm_set_script(&m.vms[i], SELECT_START + i - TITLE_VMS);
+        m.vms[i].flags &= ~VM_VISIBLE;
+        m.vms[i].flags |= VM_COLOR_ADD | VM_NO_ZWRITE;
+        m.vms[i].color = COLOR_BLACK;
+        m.vms[i].offset[0] = m.vms[i].offset[1] = m.vms[i].offset[2] = 0;
+        m.vms[i].base_sprite_id = m.vms[i].sprite_id;
+    }
+    return 0;
+}
+
+static void interrupt_all(int n)
+{
+    int i;
+
+    for (i = 0; i < VMS; i++)
+        m.vms[i].interrupt = n;
+}
+
+/* the two VMs of every character (or shot) but the one chosen: interrupt 0, left as they are */
+static void quiet_pairs(int first, int count, int keep)
+{
+    int i;
+
+    for (i = 0; i < count; i++)
+        if (i != keep)
+            m.vms[first + 2 * i].interrupt = m.vms[first + 2 * i + 1].interrupt = 0;
 }
 
 static int load_title_screen(void)      /* MainMenu::LoadTitleScreen */
@@ -141,7 +199,7 @@ static void update_main_menu(void)      /* MainMenu::OnUpdateMainMenu */
         sound_play(m.cursor == ITEM_QUIT ? SOUND_MENU_CANCEL : SOUND_MENU_SELECT);
         for (i = 0; i < VMS; i++)
             m.vms[i].interrupt = 4;
-        m.state = STATE_LEAVING;
+        m.state = m.cursor == ITEM_START ? STATE_DIFF_INIT : STATE_LEAVING;
         m.timer = 0;
         fade_out(60, 0x40, 0xFF);
     }
@@ -159,6 +217,134 @@ void title_return(void)
     input_mode = INPUT_MENU;
 }
 
+static void to_difficulty(void)
+{
+    interrupt_all(6);
+    m.cursor = last_difficulty;
+}
+
+static void update_difficulty(void)     /* STATE_DIFFICULTY_SELECT (no Extra yet) */
+{
+    AnmVm *vm = &m.vms[VMS_DIFFICULTY];
+    int i;
+
+    move_cursor(4);
+    for (i = 0; i < 4; i++, vm++) {
+        if (i != m.cursor) {
+            vm->color = 0x60000000;
+            set_offset(vm, 0);
+        } else {
+            vm->color = COLOR_BLACK;
+            set_offset(vm, -6);
+        }
+    }
+    vm->flags &= ~VM_VISIBLE_OVR;       /* Extra */
+    if (input_pressed & BTN_RETURNMENU) {
+        m.state = STATE_CHAR_EXIT;
+        m.timer = 0;
+        interrupt_all(4);
+        sound_play(SOUND_MENU_CANCEL);
+        last_difficulty = m.cursor;
+        m.cursor = ITEM_START;
+    } else if (input_pressed & BTN_SELECTMENU) {
+        m.state = STATE_CHAR;
+        m.timer = 0;
+        interrupt_all(7);
+        sound_play(SOUND_MENU_SELECT);
+        m.vms[VMS_DIFFICULTY + m.cursor].interrupt = 8;
+        title_difficulty = last_difficulty = m.cursor;
+        m.cursor = character;
+        quiet_pairs(VMS_CHARACTER, 2, m.cursor);
+    }
+}
+
+static void turn_characters(int chosen, int other)
+{
+    int i;
+
+    for (i = 0; i < 2; i++)
+        m.vms[VMS_CHARACTER + 2 * i].interrupt = m.vms[VMS_CHARACTER + 2 * i + 1].interrupt =
+            i == m.cursor ? chosen : other;
+}
+
+static void update_character(void)      /* STATE_CHARACTER_SELECT */
+{
+    if (m.timer < 30)
+        return;
+    if (input_pressed & (BTN_LEFT | BTN_RIGHT)) {
+        m.cursor ^= 1;
+        sound_play(SOUND_MOVE_CURSOR);
+        if (input_pressed & BTN_LEFT)
+            turn_characters(9, 12);
+        else
+            turn_characters(10, 11);
+    }
+    if (input_pressed & BTN_RETURNMENU) {
+        m.state = STATE_DIFF;
+        m.timer = 0;
+        to_difficulty();
+        sound_play(SOUND_MENU_CANCEL);
+        return;
+    }
+    if (input_pressed & BTN_SELECTMENU) {
+        m.state = STATE_SHOT;
+        m.timer = 0;
+        interrupt_all(13);
+        m.vms[VMS_DIFFICULTY + title_difficulty].interrupt = 0;
+        quiet_pairs(VMS_CHARACTER, 2, m.cursor);
+        quiet_pairs(VMS_SHOT, 2, m.cursor);
+        character = m.cursor;
+        m.cursor = shot;
+        sound_play(SOUND_MENU_SELECT);
+    }
+}
+
+static int update_shot(void)            /* STATE_SHOT_SELECT: 1 once the game is chosen */
+{
+    AnmVm *vm;
+    int i;
+
+    move_cursor(2);
+    for (i = 0; i < 2; i++)
+        m.vms[VMS_SHOT + 2 * i + 1].flags |= VM_COLOR_ADD;
+    vm = &m.vms[VMS_SHOT + character * 2];
+    for (i = 0; i < 2; i++, vm++) {
+        vm->flags |= VM_COLOR_ADD | VM_VISIBLE;
+        if (i != m.cursor) {
+            vm->color = 0xA0000000;
+            set_offset(vm, 0);
+        } else {
+            vm->color = 0xFF202020;
+            set_offset(vm, -6);
+        }
+    }
+    if (m.timer < 30)
+        return 0;
+    if (input_pressed & BTN_RETURNMENU) {
+        m.state = STATE_CHAR;
+        m.timer = 0;
+        interrupt_all(7);
+        quiet_pairs(VMS_SHOT, 2, character);
+        m.vms[VMS_DIFFICULTY + title_difficulty].interrupt = 0;
+        sound_play(SOUND_MENU_CANCEL);
+        shot = m.cursor;
+        m.cursor = character;
+        quiet_pairs(VMS_CHARACTER, 2, m.cursor);
+        return 0;
+    }
+    if (input_pressed & BTN_SELECTMENU) {
+        shot = m.cursor;
+        title_shot = character * 2 + shot;
+        sound_play(SOUND_MENU_SELECT);
+        m.fade_out = m.fade_timer = 0;
+        m.timer = 0;
+        m.cursor = ITEM_START;
+        m.state = STATE_INIT;
+        return 1;
+    }
+    return 0;
+}
+
 int title_update(void)
 {
     int i;
@@ -174,6 +360,35 @@ int title_update(void)
         /* fall through */
     case STATE_MAIN:
         update_main_menu();
+        break;
+    case STATE_DIFF_INIT:
+        if (m.timer == 60) {
+            if (load_select())
+                return -1;
+            m.state = STATE_DIFF;
+            m.fade_min = 0;             /* MENU_FADE_BACK_IN */
+            m.fade_in = m.fade_out;
+            m.fade_out = 0;
+            to_difficulty();
+        }
+        break;
+    case STATE_CHAR_EXIT:
+        if (m.timer == 36) {
+            m.state = STATE_INIT;
+            m.timer = 0;
+        }
+        break;
+    case STATE_DIFF:
+        update_difficulty();
+        break;
+    case STATE_CHAR:
+        update_character();
+        break;
+    case STATE_SHOT:
+        if (update_shot()) {
+            m.loaded = 0;
+            return TITLE_START;
+        }
         break;
     case STATE_LEAVING:
         if (m.timer >= 90) {            /* the menu's exit has played */
