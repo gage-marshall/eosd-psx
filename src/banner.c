@@ -73,12 +73,12 @@ static void make_cluts(void)
 
 static void set_slot(int k, int n)
 {
-    static u32 stage[64 * LINE_H / 2];
+    u32 *stage = anm_staging(4 + (k & 3));        /* each slot its own: uploaded at the frame's end */
     u8 *dst = (u8 *)stage, *src;
     u32 *e;
     int w, y, x, pitch;
 
-    for (y = 0; y < (int)(sizeof stage / 4); y++)
+    for (y = 0; y < 64 * LINE_H / 2; y++)
         stage[y] = 0;
     slot_line[k] = -1;
     slot_w[k] = 0;
@@ -95,7 +95,7 @@ static void set_slot(int k, int n)
         slot_line[k] = n;
         slot_w[k] = w;
     }
-    upload(SLOT_X, SLOT_Y + 16 * k, 64, LINE_H, stage);
+    upload_later(SLOT_X, SLOT_Y + 16 * k, 64, LINE_H, stage);
 }
 
 int banner_load(int stage)

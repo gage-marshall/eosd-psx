@@ -5,8 +5,8 @@
  * VRAM: the SDK's framebuffers take x 0-319, y 0-479, and its font x 640. The backdrop (16bpp, 320x240)
  * goes at (320, 0). Sheets (8bpp, up to 256x256 texels) go in the texture pages at x 768 and 896,
  * y 0 and 256, each page split in a left and a right half (u 0-127, 128-255) filled top down. CLUTs take
- * rows 480-511 in three columns (x 0, 256 and 512): sheets from the first row on, tinted copies (colour
- * op add) from the last row back. The dialogue's text lines and their CLUTs sit at (384, 256) (msg.c).
+ * rows 480-511 in four columns (x 0, 256, 512 and 768, below the lower pages' 224 rows): sheets from the
+ * first row on, tinted copies (colour op add) from the last row back. The dialogue's text lines and their CLUTs sit at (384, 256) (msg.c).
  *
  * Alpha: a sprite drawn normally is opaque at alpha 192 and up, at 50% (its fade CLUT) from 64, and not
  * drawn below that; additive sprites scale their vertex colour by alpha, which is exact.
@@ -25,7 +25,7 @@
 #define DITHER_PAGE ((DITHER_X / 64) | (DITHER_Y / 256) << 4)     /* 4bpp */
 #define DITHER_CLUT(n)  ((u16)((DITHER_X + 16 * (n)) / 16 | (DITHER_Y + 8) << 6))
 
-#define CLUT_ROWS   96
+#define CLUT_ROWS   128
 #define TINT_ROWS   16
 
 #define LOADBUF     (160 * 1024)
@@ -45,6 +45,13 @@ u8 *anm_scripts[ANM_SCRIPTS];
 static s16 script_offset[ANM_SCRIPTS];
 
 static u32 loadbuf[LOADBUF / 4];
+
+/* staging for text lines uploaded at the frame's end (upload_later): the load buffer's tail, idle in
+   play. 8 of 448 words (a 256 x 14 4bpp line); a sheet loaded the same frame would spoil one */
+u32 *anm_staging(int k)
+{
+    return loadbuf + LOADBUF / 4 - 448 * ((k & 7) + 1);
+}
 static u32 arena[ARENA / 4];
 static u32 arena_used;
 
@@ -185,6 +192,7 @@ int anm_load(char *name, int id_offset)
     u16 tpage;
 
     path(file, "anm/", name, ".spt");
+    upload_flush();                     /* text lines staged in loadbuf's tail */
     n = host_load(file, loadbuf, LOADBUF);
     if (n < 48 || loadbuf[0] != 0x31545053 || U16AT(loadbuf, 4) != 2) {   /* 'SPT1', version 2 */
         printf("anm: can't load %s (%d)\n", file, n);
@@ -288,6 +296,7 @@ int anm_load_backdrop(char *name)
     int n;
 
     path(file, "bd/", name, ".bd");
+    upload_flush();
     n = host_load(file, loadbuf, LOADBUF);
     if (n < 8 || loadbuf[0] != 0x31444B42 || U16AT(loadbuf, 4) != 320 || U16AT(loadbuf, 6) != 240) {
         printf("anm: can't load %s (%d)\n", file, n);       /* 'BKD1', 320x240 */

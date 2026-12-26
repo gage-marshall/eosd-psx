@@ -77,12 +77,13 @@ static void make_cluts(void)
 /* put bank line n in slot k (n -1: blank) */
 static void set_slot(int k, int n, int who)
 {
-    static u32 stage[64 * LINE_H / 2];                     /* 256 texels = 64 halfwords a row */
+    u32 *stage = anm_staging(k & 3);                       /* 256 texels = 64 halfwords a row; a slot each,
+                                                              uploaded at the frame's end */
     u8 *dst = (u8 *)stage, *src;
     u32 *e;
     int w, y, x;
 
-    for (y = 0; y < (int)(sizeof stage / 4); y++)
+    for (y = 0; y < 64 * LINE_H / 2; y++)
         stage[y] = 0;
     slots[k].line = -1;
     if (n >= 0 && n < bank_lines) {
@@ -98,7 +99,7 @@ static void set_slot(int k, int n, int who)
     }
     slots[k].who = who & 1;
     slots[k].timer = 0;
-    upload(SLOT_X, SLOT_Y + 16 * k, 64, LINE_H, stage);
+    upload_later(SLOT_X, SLOT_Y + 16 * k, 64, LINE_H, stage);
 }
 
 static int line_width(int n)

@@ -99,6 +99,7 @@ typedef struct {
 int anm_draw_cached(AnmVm *vm, AnmCorners *c);     /* anm_draw_fast, with rotated sprites kept in c */
 void anm_corners(AnmVm *vm, AnmCorners *c);         /* work out c for vm's sprite, turn and scale */
 extern u32 anm_page;                                /* the page bits the list has set: kept by batch writers */
+u32 *anm_staging(int k);        /* 448 words for an upload_later, k 0-7 */
 int anm_sprite_wraps(AnmSprite *s);    /* its sheet scrolls its texture: aligned in VRAM to its size */
 void anm_draw_tiled(AnmVm *vm);     /* a sprite larger than its texture, repeating it (scrolled by uvx, uvy) */
 int anm_draw_fast(AnmVm *vm);       /* the same, quicker for unrotated, unscaled, opaque white sprites */
