@@ -12,6 +12,7 @@
 #include "gm.h"
 #include "config.h"
 #include "musicroom.h"
+#include "save.h"
 
 #define VMS             96      /* the title's 80, then select01-05 and slpl's 16 */
 #define TITLE_VMS       80      /* MENU_VMS_TITLE_COUNT: title01-04's 27 + 4 + 3 + 46 scripts */
@@ -104,6 +105,20 @@ static int load_select(void)            /* LoadDiffCharSelect */
         m.vms[i].base_sprite_id = m.vms[i].sprite_id;
     }
     return 0;
+}
+
+void title_restore(int d, int c, int s)
+{
+    last_difficulty = d >= 0 && d < 4 ? d : NORMAL;
+    character = c & 1;
+    shot = s & 1;
+}
+
+void title_remember(int *d, int *c, int *s)
+{
+    *d = last_difficulty;
+    *c = character;
+    *s = shot;
 }
 
 static void interrupt_all(int n)
@@ -232,6 +247,7 @@ static void update_main_menu(void)      /* MainMenu::OnUpdateMainMenu */
 void title_return(void)
 {
     music_stop();                       /* the game's song: the title's starts again */
+    save_write();                       /* the last choices (and, with the results screen, the records) */
     m.loaded = 0;
     m.state = STATE_INIT;
     m.timer = 0;
@@ -341,6 +357,7 @@ static void update_options(void)        /* MainMenu::OnUpdateOptionsMenu */
                 music_play(1);
             break;
         case OPT_EXIT:
+            save_write();               /* the settings to the card */
             m.state = STATE_MAIN;
             m.timer = 0;
             for (i = 0; i < VMS; i++)

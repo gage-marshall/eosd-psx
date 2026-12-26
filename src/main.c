@@ -11,6 +11,7 @@
 #include "game.h"
 #include "note.h"
 #include "music.h"
+#include "save.h"
 
 void on_stack(void (*fn)(void), u32 *top);     /* scratch.s */
 
@@ -61,6 +62,7 @@ int main(void)
     anm_init();
     sound_init();
     music_init();
+    save_init();
     printf("eosd: up\n");
     for (;;) {
         if (input_poll())

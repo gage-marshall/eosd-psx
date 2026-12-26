@@ -65,6 +65,7 @@ import msg
 import msgtext
 import names
 import musicroom
+import saveicon
 import std
 import sfx
 
@@ -566,6 +567,8 @@ def main():
         data, squeezed = names.bank(stage, open(path[0], 'rb').read(), a.thcrap)
         open(os.path.join(a.out, 'msg', name + '.txb'), 'wb').write(data)
         print(f'{name:10} names         {len(data):6} bytes' + (f', squeezed: {squeezed}' if squeezed else ''))
+    if not want or 'saveicon' in want:     # the memory card icon: Reimu, from player00
+        print(f'{"saveicon":10} card icon     {saveicon.build(a.game, os.path.join(a.out, "saveicon.bin")):6} bytes')
     if a.thcrap and (not want or 'musicroom' in want):     # the music room's titles and comments
         files, warnings = musicroom.banks(a.thcrap)
         for fname, data in files.items():
