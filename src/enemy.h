@@ -61,4 +61,10 @@ void enemy_bomb_used(void);     /* a bomb: no capture, and the card's damage rul
 
 int enemy_boss_present(void);
 
+/* 64 KB the menus borrow for their text while no stage runs (the stage's script file the rest of the time):
+   the RAM holds little more than the game */
+extern u32 ecl_buf[];
+#define menu_buf        ecl_buf
+#define MENU_BUF_SIZE   (64 * 1024)
+
 #endif

@@ -17,7 +17,8 @@ void hud_spell_bonus(s32 n);        /* ShowSpellcardBonus */
 
 void hud_draw_stage_clear(int stage, int graze, int power, int points, int lives, int bombs, int diff, s32 total);
 void hud_line(char *s, char *label, s32 n, int width);
-void hud_print(int x, int y, char *s, u32 color);  /* the ascii font, at the PC's screen coordinates */
+void hud_print(int x, int y, char *s, u32 color);
+void hud_print_fx(s32 x, s32 y, char *s, u32 color, s32 scale);     /* 16.16 position and scale */  /* the ascii font, at the PC's screen coordinates */
 
 extern int hud_boss_lives, hud_spell_seconds;
 extern s32 hud_boss_bar;

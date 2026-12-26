@@ -27,5 +27,12 @@ for f in $srcs; do
     $CC -O2 -I$SDK -I"$D" -I"$R/src" -I"$R/gen" -o "$O_PORT/obj/$NAME/${b%.*}.o" "$f"
     objs="$objs $O_PORT/obj/$NAME/${b%.*}.o"
 done
+rm -f "$O_PORT/$NAME.out" "$O_PORT/$NAME.exe"     # a failed link leaves nothing to run by mistake
 $LD -T 80010000 -e _start -o "$O_PORT/$NAME.out" $O/sdk/crt0.o $objs $O/libpsx.a
-python3 tools/mkexe.py "$O_PORT/$NAME.out" "$O_PORT/$NAME.exe"
+python3 tools/mkexe.py "$O_PORT/$NAME.out" "$O_PORT/$NAME.exe" | tee /dev/stderr | python3 -c '
+import re, sys
+m = re.search(r"bss (0x[0-9a-f]+) \+(0x[0-9a-f]+)", sys.stdin.read())
+end = int(m.group(1), 16) + int(m.group(2), 16) if m else 0
+if end > 0x801F0000:        # the stack comes down from 0x801FFF00: past 2 MB, clearing bss wraps onto the kernel
+    sys.exit("build: the program ends at %#x: less than 64 KB left for the stack" % end)
+' || { rm -f "$O_PORT/$NAME.exe"; exit 1; }

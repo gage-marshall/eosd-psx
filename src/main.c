@@ -53,7 +53,7 @@ int main(void)
     static u32 lost_at[64];
     int i;
     u32 worst_cpu = 0, worst_gpu = 0, frames_played = 0, frames_slow = 0, frames_lost = 0;
-    int playing = 0;
+    int playing = 0, loaded = 0;
 
     gpu_init();
     canary_set();
@@ -74,16 +74,24 @@ int main(void)
             if (game_restart >= 0) {        /* loads run here, off the scratchpad stack */
                 game_init(game_restart);
                 game_restart = -1;
-            } else if (game_next_stage && game_load_stage())
-                game_over = 1;
+                loaded = 1;
+            } else if (game_next_stage) {
+                loaded = 1;
+                if (game_load_stage())
+                    game_over = 1;
+            }
             if (game_over) {
-                game_over = 0;
                 playing = 0;
-                title_return();
+                if (game_over == GAME_RESULTS)
+                    title_results();
+                else
+                    title_return();
+                game_over = 0;
             }
         } else if (title_update() == TITLE_START) {
             game_difficulty = title_difficulty;
             playing = !game_init(title_shot);
+            loaded = 1;
         }
         sound_flush();                          /* the frame's sounds start together (PlaySounds) */
         music_update();
@@ -104,11 +112,14 @@ int main(void)
             worst_cpu = frame_cpu_lines;
         if (frame_gpu_lines > worst_gpu)
             worst_gpu = frame_gpu_lines;
-        if (playing) {
+        if (playing && loaded) {           /* the frame after a load waited for the load: not slowdown */
+            loaded = 0;
+        } else if (playing) {
             frames_played++;
             if (frame_flip_lines > 263 + 131) {     /* shown for two TV frames or more: slowdown */
                 frames_slow++;
                 frames_lost += (frame_flip_lines + 131) / 263 - 1;
+                game_lost += (frame_flip_lines + 131) / 263 - 1;
                 if (input_frame / 250 < 64)
                     lost_at[input_frame / 250] += (frame_flip_lines + 131) / 263 - 1;
             }

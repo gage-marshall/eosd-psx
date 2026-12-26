@@ -13,6 +13,7 @@
 #include "config.h"
 #include "musicroom.h"
 #include "save.h"
+#include "result.h"
 
 #define VMS             96      /* the title's 80, then select01-05 and slpl's 16 */
 #define TITLE_VMS       80      /* MENU_VMS_TITLE_COUNT: title01-04's 27 + 4 + 3 + 46 scripts */
@@ -27,7 +28,7 @@
 #define COLOR_INACTIVE  0x80300000      /* COLOR_START_MENU_ITEM_INACTIVE */
 
 enum { STATE_INIT, STATE_TITLE, STATE_MAIN, STATE_LEAVING, STATE_DIFF_INIT, STATE_DIFF, STATE_CHAR,
-       STATE_CHAR_EXIT, STATE_SHOT, STATE_OPTIONS, STATE_MUSIC_WAIT, STATE_MUSIC };
+       STATE_CHAR_EXIT, STATE_SHOT, STATE_OPTIONS, STATE_ROOM_WAIT, STATE_ROOM };
 enum { OPT_LIVES, OPT_BOMBS, OPT_COLOR, OPT_MUSIC, OPT_SOUND, OPT_WINDOW, OPT_DEFAULT, OPT_KEYS, OPT_EXIT,
        OPTS };                     /* OptionsChoices */
 #define VMS_SCREEN_MODE 72          /* MENU_VMS_SCREEN_MODE: Mode, Default, Key Config; window and music choices */
@@ -43,6 +44,8 @@ static struct {
     int fade_timer, fade_out, fade_in;
 } m;
 
+static int room;                /* STATE_ROOM's: the music room (ITEM_MUSIC) or the results (ITEM_RESULTS) */
+static int room_from_game;
 static int extra_unlocked;      /* from the save data, once there is one */
 static int last_difficulty = NORMAL, character, shot;      /* cfg.lastSelectedDifficulty, the GameManager's */
 int title_difficulty = NORMAL, title_shot;                  /* the game chosen, once title_update says so */
@@ -222,8 +225,10 @@ static void update_main_menu(void)      /* MainMenu::OnUpdateMainMenu */
         for (i = 0; i < VMS; i++)
             m.vms[i].interrupt = 4;
         m.state = m.cursor == ITEM_START ? STATE_DIFF_INIT : STATE_LEAVING;
-        if (m.cursor == ITEM_MUSIC) {   /* the menu's exit plays, then the music room */
-            m.state = STATE_MUSIC_WAIT;
+        if (m.cursor == ITEM_MUSIC || m.cursor == ITEM_RESULTS) {   /* the exit plays, then the room */
+            m.state = STATE_ROOM_WAIT;
+            room = m.cursor;
+            room_from_game = 0;
             m.timer = 0;
             return;
         }
@@ -242,6 +247,23 @@ static void update_main_menu(void)      /* MainMenu::OnUpdateMainMenu */
         m.cursor = ITEM_QUIT;
         sound_play(SOUND_MENU_CANCEL);
     }
+}
+
+/* the game's end: its results (the name entry and stats), then the main menu */
+void title_results(void)
+{
+    int i;
+
+    for (i = 0; i < VMS; i++) {         /* the title's sprites from before the game: their sheets are gone */
+        m.vms[i].ip = 0;
+        m.vms[i].flags = 0;
+    }
+    music_stop();
+    m.state = STATE_ROOM_WAIT;
+    room = ITEM_RESULTS;
+    room_from_game = 1;
+    m.timer = 0;
+    input_mode = INPUT_MENU;
 }
 
 void title_return(void)
@@ -536,26 +558,32 @@ int title_update(void)
     case STATE_OPTIONS:
         update_options();
         break;
-    case STATE_MUSIC_WAIT:
-        if (m.timer >= 60) {
+    case STATE_ROOM_WAIT:
+        if (m.timer >= 60 || room_from_game) {
             m.loaded = 0;
-            if (musicroom_open())
+            if (room == ITEM_MUSIC ? musicroom_open() : result_open(room_from_game)) {
+                printf("title: the %s won't open\n", room == ITEM_MUSIC ? "music room" : "results");
+                m.state = STATE_INIT;   /* its files are missing: back to the title */
                 return -1;
+            }
             for (i = 0; i < VMS; i++) {     /* their sheets are gone */
                 m.vms[i].ip = 0;
                 m.vms[i].flags = 0;
             }
-            m.state = STATE_MUSIC;
+            m.state = STATE_ROOM;
             m.fade_out = m.fade_timer = 0;
             return -1;
         }
         break;
-    case STATE_MUSIC:
-        if (musicroom_update()) {       /* back to the main menu: the title loads again */
-            sound_play(SOUND_MENU_CANCEL);
+    case STATE_ROOM:
+        if (room == ITEM_MUSIC ? musicroom_update() : result_update()) {    /* back to the main menu */
+            if (room == ITEM_MUSIC)
+                sound_play(SOUND_MENU_CANCEL);
+            else
+                save_write();           /* the names and records */
             m.state = STATE_INIT;
             m.timer = 0;
-            m.cursor = ITEM_MUSIC;
+            m.cursor = room;
         }
         return -1;
     case STATE_CHAR:
@@ -592,8 +620,11 @@ void title_draw(void)                   /* MainMenu_OnDraw */
 
     if (m.state == STATE_INIT)
         return;
-    if (m.state == STATE_MUSIC) {
-        musicroom_draw();
+    if (m.state == STATE_ROOM) {
+        if (room == ITEM_MUSIC)
+            musicroom_draw();
+        else
+            result_draw();
         return;
     }
     /* The PC draws a black rectangle with this alpha over the backdrop, under the sprites: here the

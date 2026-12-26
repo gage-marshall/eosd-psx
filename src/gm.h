@@ -18,6 +18,8 @@
 extern int difficulty, rank, subrank, min_rank, max_rank;
 extern s32 game_score, gui_score, next_increment;            /* the real score, and the shown one rolling up to it */
 extern int full_power_index, point_items, lives_earned, spells_captured, extend_flash;
+extern int bombs_used;              /* GameManager's bombsUsed */
+extern s32 gameplay_ticks;          /* GameManager's gameplayTicks: the results' completion */
 
 void gm_start(int diff);            /* a new game: rank and score as the PC's g_DifficultyInfo */
 void subrank_up(int amount);        /* IncreaseSubrank */

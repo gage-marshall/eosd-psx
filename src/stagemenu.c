@@ -246,7 +246,11 @@ void smenu_draw(int credits_left)
         }
     }
     for (i = 0; i < 6; i++)
-        if (vms[i].flags & VM_VISIBLE)
-            anm_draw_2d(&vms[i]);
+        if (vms[i].flags & VM_VISIBLE) {    /* Draw2D at pos + offset: the lit item's nudge */
+            n = vms[i];
+            n.pos[0] += n.offset[0];
+            n.pos[1] += n.offset[1];
+            anm_draw_2d(&n);
+        }
     clip_rect(0, 0, 320, 240);
 }

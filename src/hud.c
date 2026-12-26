@@ -227,16 +227,18 @@ static int digits(char *s, s32 n, int width)
 }
 
 /* AsciiManager's strings: the font at (x, y) on the PC's screen, 16.16, topleft */
-static void print(s32 x, s32 y, char *s, u32 color, int scale)
+static void print(s32 x, s32 y, char *s, u32 color, s32 scale)      /* scale 16.16 */
 {
     AnmVm *vm = &glyph;
+    int c;
 
     vm->flags = VM_VISIBLE | VM_VISIBLE_OVR | VM_ANCHOR_LEFT | VM_ANCHOR_TOP;
-    vm->sx = vm->sy = FX(scale);
+    vm->sx = vm->sy = scale;
     vm->color = color;
     vm->pos[1] = y;
-    for (vm->pos[0] = x; *s; s++, vm->pos[0] += FX(FONT_STEP * scale)) {
-        if (*s == ' ' || !(vm->sprite = anm_sprites[GLYPH(*s)]))
+    for (vm->pos[0] = x; *s; s++, vm->pos[0] += FONT_STEP * scale) {
+        c = *(u8 *)s;
+        if (c <= ' ' || c > ' ' + 107 || !(vm->sprite = anm_sprites[GLYPH(c)]))
             continue;
         anm_draw_2d(vm);
     }
@@ -282,7 +284,7 @@ static void panel_static(void)
     for (x = 9; x <= 15; x++)       /* the labels */
         anm_draw_2d(&vms[x]);
     if (player_invincible)          /* the port's cheat, under the labels */
-        print(AT(432), AT(258), "Invincible", COLOR_PALE_BLUE, 1);
+        print(AT(432), AT(258), "Invincible", COLOR_PALE_BLUE, FX(1));
 }
 
 static void boss_ui(void)
@@ -299,10 +301,10 @@ static void boss_ui(void)
     if (vms[21].sx > 0)
         anm_draw_2d(&vms[21]);
     digits(s, hud_boss_lives, 1);
-    print(AT(80), AT(16), s, (u32)ui_alpha << 24 | 0xFFFF80, 1);
+    print(AT(80), AT(16), s, (u32)ui_alpha << 24 | 0xFFFF80, FX(1));
     c = sec >= 20 ? 0 : sec >= 10 ? 1 : sec >= 5 ? 2 : 3;
     digits(s, sec > 99 ? 99 : sec, 2);
-    print(AT(384), AT(16), s, (u32)ui_alpha << 24 | timer_colors[c], 1);
+    print(AT(384), AT(16), s, (u32)ui_alpha << 24 | timer_colors[c], FX(1));
 }
 
 /* the game region's part: the boss's bar, the popups, the banners. Drawn in the field's clip. */
@@ -338,15 +340,15 @@ void hud_draw_field(void)
             s[6] = ' ';
         }
         s[14] = 0;
-        print(AT(bonus.x), AT(bonus.y), s, COLOR_LIGHT_YELLOW, 1);     /* Draw2D: screen coordinates */
+        print(AT(bonus.x), AT(bonus.y), s, COLOR_LIGHT_YELLOW, FX(1));     /* Draw2D: screen coordinates */
     }
     if (full_power.shown)
-        print(AT(full_power.x), AT(full_power.y), "Full Power Mode!!", COLOR_PALE_BLUE, 1);
+        print(AT(full_power.x), AT(full_power.y), "Full Power Mode!!", COLOR_PALE_BLUE, FX(1));
     if (spell_bonus.shown) {
-        print(AT(32 + (384 - 17 * 16) / 2), AT(16 + 64), "Spell Card Bonus!", COLOR_RED, 1);
+        print(AT(32 + (384 - 17 * 16) / 2), AT(16 + 64), "Spell Card Bonus!", COLOR_RED, FX(1));
         s[0] = '+';
         n = digits(s + 1, spell_bonus.n, 1) + 1;
-        print(AT(32 + (384 - n * 32) / 2), AT(16 + 80), s, COLOR_LIGHT_RED, 2);
+        print(AT(32 + (384 - n * 32) / 2), AT(16 + 80), s, COLOR_LIGHT_RED, FX(2));
     }
 }
 
@@ -404,20 +406,20 @@ void hud_draw_panel(void)
         }
         if (player_power < MAX_POWER) {
             digits(s, player_power, 1);
-            print(AT(496), AT(186), s, COLOR_WHITE, 1);
+            print(AT(496), AT(186), s, COLOR_WHITE, FX(1));
         }
     }
     digits(s, gui_score, 9);
-    print(AT(496), AT(82), s, COLOR_WHITE, 1);
+    print(AT(496), AT(82), s, COLOR_WHITE, FX(1));
     digits(s, high_score > gui_score ? high_score : gui_score, 9);
-    print(AT(496), AT(58), s, COLOR_WHITE, 1);
+    print(AT(496), AT(58), s, COLOR_WHITE, FX(1));
     if (rows[3]) {
         digits(s, player_graze, 1);
-        print(AT(496), AT(206), s, COLOR_WHITE, 1);
+        print(AT(496), AT(206), s, COLOR_WHITE, FX(1));
     }
     if (rows[4]) {
         digits(s, point_items, 1);
-        print(AT(496), AT(226), s, COLOR_WHITE, 1);
+        print(AT(496), AT(226), s, COLOR_WHITE, FX(1));
     }
     for (i = 0; i < 5; i++)
         if (rows[i])
@@ -432,32 +434,32 @@ void hud_draw_stage_clear(int stage, int graze, int power, int points, int lives
     char s[32];
     s32 y = AT(128);
 
-    print(AT(74), y, stage < 6 ? "Stage Clear" : "All Clear!", COLOR_SUNSHINE, 1);
+    print(AT(74), y, stage < 6 ? "Stage Clear" : "All Clear!", COLOR_SUNSHINE, FX(1));
     y += AT(32);
     hud_line(s, "Stage * 1000 = ", stage * 1000, 5);
-    print(AT(74), y, s, COLOR_WHITE, 1);
+    print(AT(74), y, s, COLOR_WHITE, FX(1));
     y += AT(16);
     hud_line(s, "Power *  100 = ", power * 100, 5);
-    print(AT(74), y, s, COLOR_LAVENDER, 1);
+    print(AT(74), y, s, COLOR_LAVENDER, FX(1));
     y += AT(16);
     hud_line(s, "Graze *   10 = ", graze * 10, 5);
-    print(AT(74), y, s, COLOR_LIGHTBLUE, 1);
+    print(AT(74), y, s, COLOR_LIGHTBLUE, FX(1));
     y += AT(16);
     hud_line(s, "    * Point Item ", points, 3);
-    print(AT(74), y, s, COLOR_LIGHT_RED, 1);
+    print(AT(74), y, s, COLOR_LIGHT_RED, FX(1));
     if (stage >= 6) {
         y += AT(16);
         hud_line(s, "Player    = ", lives * 3000000, 8);
-        print(AT(74), y, s, COLOR_LIGHT_YELLOW, 1);
+        print(AT(74), y, s, COLOR_LIGHT_YELLOW, FX(1));
         y += AT(16);
         hud_line(s, "Bomb      = ", bombs * 1000000, 8);
-        print(AT(74), y, s, COLOR_LIGHT_YELLOW, 1);
+        print(AT(74), y, s, COLOR_LIGHT_YELLOW, FX(1));
     }
     y += AT(32);
-    print(AT(74), y, ranks[diff < 5 ? diff : 4], COLOR_LIGHT_RED, 1);
+    print(AT(74), y, ranks[diff < 5 ? diff : 4], COLOR_LIGHT_RED, FX(1));
     y += AT(16);
     hud_line(s, "Total     = ", total, 8);
-    print(AT(74), y, s, COLOR_WHITE, 1);
+    print(AT(74), y, s, COLOR_WHITE, FX(1));
 }
 
 /* label, then n right-aligned in `width` (printf's "%Nd") */
@@ -479,5 +481,10 @@ void hud_line(char *s, char *label, s32 n, int width)
 /* AsciiManager's Print for the rest of the game: text at (x, y) on the PC's screen */
 void hud_print(int x, int y, char *s, u32 color)
 {
-    print(AT(x), AT(y), s, color, 1);
+    print(AT(x), AT(y), s, color, FX(1));
+}
+
+void hud_print_fx(s32 x, s32 y, char *s, u32 color, s32 scale)
+{
+    print(x, y, s, color, scale);
 }

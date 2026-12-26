@@ -16,14 +16,17 @@
 #include "music.h"
 #include "hud.h"
 #include "musicroom.h"
+#include "enemy.h"
 
 #define TRACKS      17
 #define ROWS        10
 #define DESC        8
-#define SLOT_X      384             /* 4bpp line slots: 64 halfwords (256 texels) wide, 14 high */
-#define SLOT_Y      256
-#define LINE_H      14
-#define TEXT_PAGE   ((SLOT_X / 64) | (SLOT_Y / 256) << 4)
+#define LINE_H      14              /* 4bpp line slots: 64 halfwords (256 texels) wide, 14 high */
+/* the list's ten slots at (384, 256), the comment's eight at (448, 272), below the text CLUTs: one
+   column of eighteen would reach the sprite CLUTs at y 480 */
+#define SLOT_X(k)   ((k) < ROWS ? 384 : 448)
+#define SLOT_Y(k)   ((k) < ROWS ? 256 + LINE_H * (k) : 272 + LINE_H * ((k) - ROWS))
+#define TEXT_PAGE(k) (SLOT_X(k) / 64 | 1 << 4)
 #define CLUT_X      448
 #define CLUT_Y      256             /* the titles', then the comments' */
 #define MUSIC00     0x100           /* music00.anm's sprites and script */
@@ -31,7 +34,8 @@
 #define TITLES_MAX  (24 * 1024)
 #define CMT_MAX     (16 * 1024)
 
-static u32 titles[TITLES_MAX / 4], cmt[CMT_MAX / 4];
+#define titles  menu_buf                        /* the list's text, then the comment's */
+#define cmt     (menu_buf + TITLES_MAX / 4)
 static int title_lines, cmt_lines;
 static AnmVm main_vm;
 static int cursor, selected, offset, shown_offset, frames;
@@ -85,7 +89,7 @@ static void fill_slot(int k, u32 *bank, int lines, int n)
             for (x = 0; x < w / 2; x++)
                 dst[y * 128 + x] = src[y * pitch + x];
     }
-    upload(SLOT_X, SLOT_Y + LINE_H * k, 64, LINE_H, stage);
+    upload(SLOT_X(k), SLOT_Y(k), 64, LINE_H, stage);
 }
 
 static int width(u32 *bank, int lines, int n)
@@ -109,7 +113,7 @@ static void choose(int n)           /* the comment of song n (0-based) */
 
     name[8] = (char)('0' + (n + 1) / 10);
     name[9] = (char)('0' + (n + 1) % 10);
-    got = host_load(name, cmt, sizeof cmt);
+    got = host_load(name, cmt, CMT_MAX);
     cmt_lines = got >= 8 && cmt[0] == 0x30425854 ? (int)cmt[1] : 0;    /* 'TXB0' */
     for (k = 0; k < DESC; k++)
         fill_slot(ROWS + k, cmt, cmt_lines, k);
@@ -123,7 +127,7 @@ int musicroom_open(void)
     if (anm_load_backdrop("music") || anm_load("ascii", 0) || anm_load("music00", MUSIC00))
         return -1;
     anm_set_script(&main_vm, MUSIC00);
-    got = host_load("msg/mtitles.txb", titles, sizeof titles);
+    got = host_load("msg/mtitles.txb", titles, TITLES_MAX);
     title_lines = got >= 8 && titles[0] == 0x30425854 ? (int)titles[1] : 0;
     if (!title_lines)
         printf("musicroom: no titles (%d): run tools/convert.py with --thcrap\n", got);
@@ -174,10 +178,10 @@ static void line(int k, int x, int y, int w, int clut_row, u32 bgr)
     if (w <= 0)
         return;
     p = prim(5);
-    p[0] = 0xE1000000 | TEXT_PAGE | 1 << 10;
+    p[0] = 0xE1000000 | TEXT_PAGE(k) | 1 << 10;
     p[1] = 0x66000000 | bgr;                                /* textured rectangle, semi, modulated */
     p[2] = (u32)(y & 0xFFFF) << 16 | (u32)(x & 0xFFFF);
-    p[3] = (u32)(CLUT_X / 16 | clut_row << 6) << 16 | (u32)(LINE_H * k) << 8;
+    p[3] = (u32)(CLUT_X / 16 | clut_row << 6) << 16 | (u32)(SLOT_Y(k) - 256) << 8;
     p[4] = (u32)LINE_H << 16 | (u32)w;
 }
 

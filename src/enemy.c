@@ -19,6 +19,7 @@
 #include "banner.h"
 #include "stage.h"
 #include "effect.h"
+#include "save.h"
 
 #define REGION_X    region_x    /* the game region's place: gm.c, moved by the screen shake */
 #define REGION_Y    region_y
@@ -29,7 +30,7 @@
 #define NO_SCRIPT   (-1)
 #define ECL_MAX     (64 * 1024)
 
-static u32 ecl_buf[ECL_MAX / 4];
+u32 ecl_buf[ECL_MAX / 4];          /* also the menus' text (menu_buf): they never run with a stage */
 static u8 *ecl = (u8 *)ecl_buf;  /* the stage's script file */
 static u8 **subs;
 static int sub_count;
@@ -667,6 +668,8 @@ restart:
             spell_capturing = 1;
             spell_id = S16(a, 1);
             spell_capture_score = spell_score(spell_id);
+            if (spell_id >= 0 && spell_id < SAVE_SPELLS && save.attempts[spell_id] < 9999)
+                save.attempts[spell_id]++;  /* Catk: MAX_SPELL_ATTEMPTS */
             game_spell_bg(1);
             sound_play(SOUND_SPELLCARD);   /* ShowSpellcard's */
             bullets_despawn(0);
@@ -682,6 +685,8 @@ restart:
                         add_score(n);
                         hud_spell_bonus(n);
                         spells_captured++;
+                        if (spell_id >= 0 && spell_id < SAVE_SPELLS)
+                            save.captures[spell_id]++;
                     }
                 }
                 spell_ticks = 0;
@@ -732,6 +737,7 @@ restart:
             break;
         case OP_BOSS_SET_LIFE_COUNT:
             hud_boss_lives = I32(a, 0);
+            gameplay_ticks += 1800;     /* as the PC: 30 seconds more of completion, for no clear reason */
             break;
         case OP_EFFECT_PARTICLE:
             effect_spawn(I32(a, 0), e->pos[0], e->pos[1], I32(a, 1), (u32)I32(a, 2));

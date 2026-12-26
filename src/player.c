@@ -364,6 +364,7 @@ void player_update(void)
     else if (!msg_active() && p->respawn_timer != 0 && player_bombs > 0 && (input_pressed & BTN_BOMB)) {
         /* a bomb; in the frames just after a hit (respawn_timer) it saves the life */
         player_bombs--;
+        bombs_used++;
         p->bomb.active = 1;
         p->bomb.timer = 0;
         p->bomb.duration = 999;

@@ -7,7 +7,8 @@
 int difficulty = NORMAL, rank = 16, subrank, min_rank = 10, max_rank = 32;
 s32 game_score, gui_score, next_increment;
 s32 region_x = FX(32), region_y = FX(16);
-int full_power_index, point_items, lives_earned, spells_captured;
+int full_power_index, point_items, lives_earned, spells_captured, bombs_used;
+s32 gameplay_ticks;
 int extend_flash;                   /* frames left of the extend's notice (the HUD shows it) */
 
 #define MAX_SCORE       999999999
@@ -26,7 +27,8 @@ void gm_start(int diff)
     max_rank = info[diff][2];
     subrank = 0;
     game_score = gui_score = next_increment = 0;
-    lives_earned = spells_captured = 0;
+    lives_earned = spells_captured = bombs_used = 0;
+    gameplay_ticks = 0;
     full_power_index = 0;
     point_items = 0;
 }
@@ -59,6 +61,7 @@ void gm_frame(void)
 {
     u32 inc;
 
+    gameplay_ticks++;               /* EnemyManager's, once a frame of play */
     if (game_score >= MAX_SCORE + 1)
         game_score = MAX_SCORE - 9;
     if (extend_flash)

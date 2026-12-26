@@ -31,6 +31,7 @@
 #include "music.h"
 #include "stagemenu.h"
 #include "config.h"
+#include "save.h"
 
 #define FIELD_X 16
 #define FIELD_Y 8
@@ -38,6 +39,8 @@
 #define FIELD_H 224
 
 static int stage = 1, paused, code_pos, shot_type, continues_used;
+int game_completed;                 /* the last stage cleared: the score table's (C) */
+s32 game_lost;                      /* TV frames lost to slowdown this game (main counts them) */
 static int retry_state;                  /* the continue menu is open */
 static s32 stage_score;                 /* the stage clear's bonus, for its screen */
 static int shake_timer, shake_dur, shake_from, shake_to;
@@ -161,7 +164,11 @@ int game_load_stage(void)
     return 0;
 }
 
-int game_difficulty = NORMAL;       /* the difficulty select's, kept for restarts */
+int game_difficulty = NORMAL;
+
+int game_shot(void) { return shot_type; }
+int game_stage(void) { return stage > 6 ? 6 : stage; }
+int game_continues(void) { return continues_used; }       /* the difficulty select's, kept for restarts */
 
 int game_init(int shot)
 {
@@ -169,6 +176,9 @@ int game_init(int shot)
     shot_type = shot;
     stage = 1;
     continues_used = 0;
+    game_completed = 0;
+    game_lost = 0;
+    player_deaths = 0;
     player_lives = cfg_lives;
     player_bombs = cfg_bombs;
     player_power = 0;
@@ -204,14 +214,14 @@ static void retry_update(void)
     if (continues_used >= MAX_CONTINUE_CREDITS || difficulty >= EXTRA) {
         retry_state = 0;
         gui_score = game_score;
-        game_over = 1;
+        game_over = GAME_RESULTS;
         return;
     }
     r = smenu_retry_update(input_pressed);
     if (r == SMENU_QUIT) {
         retry_state = 0;
         gui_score = game_score;
-        game_over = 1;
+        game_over = GAME_RESULTS;
     } else if (r == SMENU_CONTINUE) {
         retry_state = 0;
         continues_used++;
@@ -335,8 +345,16 @@ void game_update(void)
         msg_stage_end = 0;
         stage++;
         note("game: stage %d ends at frame %d\n", stage - 1, (s32)input_frame, 0);
-        if (stage > 6)
-            game_over = 1;              /* the ending comes later */
+        if (difficulty < EXTRA) {       /* Clrd, as GameManager's stage end */
+            if (!continues_used && save.cleared_nc[shot_type][difficulty] < stage - 1)
+                save.cleared_nc[shot_type][difficulty] = (u8)(stage - 1);
+            if (save.cleared[shot_type][difficulty] < stage - 1)
+                save.cleared[shot_type][difficulty] = (u8)(stage - 1);
+        }
+        if (stage > 6) {
+            game_completed = 1;
+            game_over = GAME_RESULTS;   /* the ending comes later */
+        }
         else
             game_next_stage = 1;        /* main loads it, off the scratchpad stack */
         return;
